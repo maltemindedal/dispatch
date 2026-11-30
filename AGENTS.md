@@ -231,7 +231,10 @@ Run from the repo root on a machine with a JDK and a running Docker daemon, as C
 
 ## Agent skills
 
-`.agents/skills/` holds only skills written for this repo.
+`.agents/skills/` holds only skills written for this repo. Claude Code reads skills only from
+`.claude/skills/`, so each skill there is a relative symlink to its directory in `.agents/skills/`
+(`.claude/skills/verify-dispatch` -> `../../.agents/skills/verify-dispatch`). A new skill needs
+both: its directory in `.agents/skills/` and its link in `.claude/skills/`.
 
 - `verify-dispatch` launches its own app (dev profile, H2) on a free loopback port and drives the REST
   API: submit to COMPLETED, validation refusals, dead letter and retry, schedule and cancel. It also
