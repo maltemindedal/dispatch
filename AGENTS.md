@@ -231,7 +231,10 @@ Run from the repo root on a machine with a JDK and a running Docker daemon, as C
 
 ## Agent skills
 
-`.agents/skills/` holds only skills written for this repo.
+`.agents/skills/` holds only skills written for this repo. Claude Code reads skills only from
+`.claude/skills/`, so each skill there is a relative symlink to its directory in `.agents/skills/`
+(`.claude/skills/verify-dispatch` -> `../../.agents/skills/verify-dispatch`). A new skill needs
+both: its directory in `.agents/skills/` and its link in `.claude/skills/`.
 
 - `verify-dispatch` launches its own app (dev profile, H2) on a free loopback port and drives the REST
   API: submit to COMPLETED, validation refusals, dead letter and retry, schedule and cancel. It also
@@ -256,13 +259,3 @@ When a doc and the code disagree, the code wins and the doc has the bug (`docs/R
 - Before treating missing auth or a duplicate run as a bug: the Scope section of `SECURITY.md`.
 - To reproduce multi-instance claiming or crash recovery by hand:
   `docs/guides/running-multiple-instances.md`.
-
-## Cursor Cloud specific instructions
-
-`.cursor/install.sh` installs Docker and warms the Gradle distribution named in
-`gradle/wrapper/gradle-wrapper.properties`. It keeps a JDK 21 already on PATH. It downloads
-Temurin 21 only when `java` is not 21, and it checks that archive against the checksum Adoptium
-publishes for the same build. It does not set a Docker storage driver. `.cursor/start.sh` starts
-`dockerd`, because this VM has no systemd. `.agents/skills/verify-dispatch/scripts/verify.sh all`
-is the gate. With Docker the script prints `RESULT: PASS`. Without a Docker daemon the build step
-is an honest SKIP and the script prints `RESULT: PASS with SKIP`.
