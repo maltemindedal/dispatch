@@ -12,19 +12,16 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.resttestclient.TestRestTemplate;
-import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.HttpEntity;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.client.EntityExchangeResult;
+import org.springframework.test.web.servlet.client.RestTestClient;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -53,7 +50,7 @@ import org.testcontainers.utility.DockerImageName;
 // container's connection details. That is deliberate: a property this file gets wrong (a Hikari
 // setting written as a Duration, say) should fail here rather than at the first real startup.
 @ActiveProfiles("postgres")
-@AutoConfigureTestRestTemplate
+@AutoConfigureRestTestClient
 @Import(TestHandlers.class)
 @DisplayName("End to end on PostgreSQL")
 class PostgresEndToEndTest {
@@ -75,7 +72,15 @@ class PostgresEndToEndTest {
     }
 
     @Autowired
-    private TestRestTemplate rest;
+    private RestTestClient rest;
+
+    private <T> EntityExchangeResult<T> post(String uri, Object body, Class<T> type) {
+        return rest.post().uri(uri).body(body).exchange().returnResult(type);
+    }
+
+    private <T> T get(String uri, Class<T> type) {
+        return rest.get().uri(uri).exchange().returnResult(type).getResponseBody();
+    }
 
     @Test
     @DisplayName("a submitted job is picked up, executed and reported as COMPLETED")
@@ -85,17 +90,16 @@ class PostgresEndToEndTest {
                 "payload", Map.of("to", "someone@example.com"),
                 "priority", 5);
 
-        ResponseEntity<JobResponse> created =
-                rest.postForEntity("/jobs", request, JobResponse.class);
+        EntityExchangeResult<JobResponse> created = post("/jobs", request, JobResponse.class);
 
-        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-        JobResponse job = created.getBody();
+        assertThat(created.getStatus()).isEqualTo(HttpStatus.CREATED);
+        JobResponse job = created.getResponseBody();
         assertThat(job).isNotNull();
         assertThat(job.state()).isEqualTo(JobState.PENDING);
         assertThat(job.payload().get("to").asString()).isEqualTo("someone@example.com");
 
         await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {
-            JobResponse current = rest.getForObject("/jobs/" + job.id(), JobResponse.class);
+            JobResponse current = get("/jobs/" + job.id(), JobResponse.class);
             assertThat(current.state()).isEqualTo(JobState.COMPLETED);
             assertThat(current.attempt()).isEqualTo(1);
             // The payload survived the round trip through a TEXT column unchanged.
@@ -111,25 +115,25 @@ class PostgresEndToEndTest {
                 "payload", Map.of(),
                 "maxRetries", 2);
 
-        JobResponse job = rest.postForObject("/jobs", request, JobResponse.class);
+        JobResponse job = post("/jobs", request, JobResponse.class).getResponseBody();
 
         await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {
-            JobResponse current = rest.getForObject("/jobs/" + job.id(), JobResponse.class);
+            JobResponse current = get("/jobs/" + job.id(), JobResponse.class);
             assertThat(current.state()).isEqualTo(JobState.DEAD);
             // One attempt plus two retries, and the reason is on the record.
             assertThat(current.attempt()).isEqualTo(3);
             assertThat(current.lastError()).contains("deliberate test failure");
         });
 
-        ResponseEntity<JobResponse> retried =
-                rest.postForEntity("/jobs/" + job.id() + "/retry", null, JobResponse.class);
-        assertThat(retried.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(retried.getBody().attempt()).isZero();
+        EntityExchangeResult<JobResponse> retried = rest.post().uri("/jobs/" + job.id() + "/retry")
+                .exchange().returnResult(JobResponse.class);
+        assertThat(retried.getStatus()).isEqualTo(HttpStatus.OK);
+        assertThat(retried.getResponseBody().attempt()).isZero();
 
         // It fails again because the handler never recovers. The point is that the operator
         // action took effect against the shared database.
         await().atMost(Duration.ofSeconds(30)).untilAsserted(() ->
-                assertThat(rest.getForObject("/jobs/" + job.id(), JobResponse.class).attempt())
+                assertThat(get("/jobs/" + job.id(), JobResponse.class).attempt())
                         .isPositive());
     }
 
@@ -141,17 +145,16 @@ class PostgresEndToEndTest {
                 "payload", Map.of(),
                 "scheduledAt", Instant.now().plus(Duration.ofHours(1)).toString());
 
-        JobResponse job = rest.postForObject("/jobs", request, JobResponse.class);
+        JobResponse job = post("/jobs", request, JobResponse.class).getResponseBody();
         assertThat(job.state()).isEqualTo(JobState.SCHEDULED);
 
-        ResponseEntity<Void> cancelled =
-                rest.exchange("/jobs/" + job.id(), HttpMethod.DELETE,
-                        null, Void.class);
-        assertThat(cancelled.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        EntityExchangeResult<Void> cancelled =
+                rest.delete().uri("/jobs/" + job.id()).exchange().returnResult(Void.class);
+        assertThat(cancelled.getStatus()).isEqualTo(HttpStatus.NO_CONTENT);
 
-        ResponseEntity<String> afterCancel =
-                rest.getForEntity("/jobs/" + job.id(), String.class);
-        assertThat(afterCancel.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        EntityExchangeResult<String> afterCancel =
+                rest.get().uri("/jobs/" + job.id()).exchange().returnResult(String.class);
+        assertThat(afterCancel.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
     }
 
     @Test
@@ -165,51 +168,50 @@ class PostgresEndToEndTest {
                 "payload", Map.of(),
                 "priority", Integer.MAX_VALUE,
                 "scheduledAt", "-100000-01-01T00:00:00Z");
-        ResponseEntity<String> refused = rest.postForEntity("/jobs", poison, String.class);
-        assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        EntityExchangeResult<String> refused = post("/jobs", poison, String.class);
+        assertThat(refused.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
 
         Map<String, Object> tooLate = Map.of(
                 "type", TestHandlers.OK,
                 "payload", Map.of(),
                 "scheduledAt", "+300000-01-01T00:00:00Z");
-        assertThat(rest.postForEntity("/jobs", tooLate, String.class).getStatusCode())
+        assertThat(post("/jobs", tooLate, String.class).getStatus())
                 .isEqualTo(HttpStatus.BAD_REQUEST);
 
-        JobResponse healthy = rest.postForObject("/jobs", Map.of(
-                "type", TestHandlers.OK, "payload", Map.of()), JobResponse.class);
+        JobResponse healthy = post("/jobs", Map.of(
+                "type", TestHandlers.OK, "payload", Map.of()), JobResponse.class).getResponseBody();
         await().atMost(Duration.ofSeconds(15)).untilAsserted(() ->
-                assertThat(rest.getForObject("/jobs/" + healthy.id(), JobResponse.class).state())
+                assertThat(get("/jobs/" + healthy.id(), JobResponse.class).state())
                         .isEqualTo(JobState.COMPLETED));
     }
 
     @Test
     @DisplayName("a payload holding a lone UTF-16 surrogate reads back as it was submitted")
     void loneSurrogatePayloadSurvivesTheTextColumn() {
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_JSON);
         String body = "{\"type\":\"" + TestHandlers.OK + "\","
                 + "\"payload\":{\"text\":\"a\\uD800b\"},"
                 + "\"scheduledAt\":\"" + Instant.now().plus(Duration.ofHours(1)) + "\"}";
 
-        ResponseEntity<JobResponse> created = rest.postForEntity(
-                "/jobs", new HttpEntity<>(body, headers), JobResponse.class);
-        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        EntityExchangeResult<JobResponse> created = rest.post().uri("/jobs")
+                .contentType(MediaType.APPLICATION_JSON).body(body)
+                .exchange().returnResult(JobResponse.class);
+        assertThat(created.getStatus()).isEqualTo(HttpStatus.CREATED);
 
-        JobResponse stored = rest.getForObject("/jobs/" + created.getBody().id(), JobResponse.class);
+        JobResponse stored = get("/jobs/" + created.getResponseBody().id(), JobResponse.class);
         assertThat(stored.payload().get("text").asString()).isEqualTo("a\uD800b");
     }
 
     @Test
     @DisplayName("GET /stats reads queue depth from the database")
     void statsReflectTheDatabase() {
-        rest.postForObject("/jobs", Map.of(
+        post("/jobs", Map.of(
                 "type", TestHandlers.OK,
                 "payload", Map.of(),
                 "scheduledAt", Instant.now().plus(Duration.ofHours(2)).toString()),
                 JobResponse.class);
 
         await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {
-            StatsResponse stats = rest.getForObject("/stats", StatsResponse.class);
+            StatsResponse stats = get("/stats", StatsResponse.class);
             assertThat(stats.workerId()).isNotBlank();
             assertThat(stats.queueDepth()).containsKeys("PENDING", "SCHEDULED", "RUNNING",
                     "COMPLETED", "FAILED", "DEAD");
