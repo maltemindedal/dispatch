@@ -8,19 +8,34 @@ and the inward-only module arrow.
 
 ## Commands
 
-Run from the repo root on a machine with a JDK and a running Docker daemon, as CI does.
+Run from the repo root with JDK 21. While editing, choose the smallest check that covers the
+change. Reuse the Gradle user home (`GRADLE_USER_HOME`, normally `~/.gradle`) across worktrees
+so the wrapper, dependencies and build cache stay warm. Skip `clean` on routine runs.
 
-- `./gradlew build`: the pre-PR gate and all of CI (one workflow, one step, JDK 21). Compiles with
-  `-Xlint:all -Werror` and runs every test in every module. Needs Docker.
-- `./gradlew :dispatch-core:test`: engine tests only, no Docker. A fast loop, not a gate.
-- `./gradlew classes testClasses`: compiles every source set, which also runs the `dispatch-lint`
-  rules. The fastest loop, about a second when warm, and no Docker.
+- `./gradlew classes testClasses` compiles all source sets with the per-file lint rules. No Docker.
 - One class: `./gradlew :dispatch-core:test --tests 'dev.dispatch.core.engine.PriorityOrderingTest'`
 - One method: `./gradlew :dispatch-core:test --tests 'dev.dispatch.core.engine.RetryAndDeadLetterTest.retriesUntilSuccess'`
 - `--tests` matches class and method names, and globs such as `'*RestContractTest'`, never the
   `@DisplayName` text the report prints: that gives "No tests found".
-- The build cache is on, so a test task with unchanged inputs replays its last result. Add
-  `--rerun-tasks` to make a re-run real, for example when re-checking a flake.
+- `./gradlew :dispatch-core:test` runs all engine tests without Docker. The build cache can reuse
+  unchanged test results. Reserve `--rerun-tasks` for checks that need a fresh run, such as a flake.
+
+In Docker, reuse a named volume only for sequential runs in the same checkout. Give concurrent
+workers separate volumes because containers cannot coordinate Gradle's file locks reliably.
+For a focused test, replace `classes testClasses` with the test task and `--tests` selection above.
+
+```sh
+cache=$(pwd -P | git hash-object --stdin) &&
+docker run --rm -v "$PWD:/work" -w /work \
+  -v "dispatch-gradle-$cache:/gradle" -e GRADLE_USER_HOME=/gradle \
+  eclipse-temurin:21-jdk ./gradlew classes testClasses
+```
+
+**Before a PR, run `./gradlew build` with Docker.** This is the CI gate. It compiles with
+`-Xlint:all -Werror`, checks repo rules and runs every test in every module.
+
+- `checkRepo` needs Git and access to the checkout's Git metadata, including the main repo's
+  Git directory for a linked worktree.
 - The Testcontainers classes in `dispatch-postgres` and `dispatch-api` fail rather than skip
   without Docker. If you cannot run them, say so in the PR body.
 - Running the build inside a container with the host's Docker socket mounted (Docker Desktop):
