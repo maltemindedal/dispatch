@@ -13,6 +13,7 @@ document has a bug. Please report it.
 
 | Document | What it covers | For whom |
 | --- | --- | --- |
+| [Verify a change](guides/verification.md) | Plan focused checks, exercise the app and review evidence. | Contributors. |
 | [Writing a handler](guides/writing-a-handler.md) | Registering a job type, idempotency, permanent failures, payload handling. | Anyone adding a job type. |
 | [Running multiple instances](guides/running-multiple-instances.md) | Two processes on one queue: exclusive claiming, crash recovery, graceful drain. | Anyone exploring the multi-instance behaviour. |
 

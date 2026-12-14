@@ -12,6 +12,9 @@ Everyone taking part in this project is expected to follow the
 
 ## Build and test
 
+Run `python3 -I scripts/verification-plan.py origin/main` for suggested checks.
+See [Verify a change](docs/guides/verification.md) for proof and review.
+
 ```bash
 ./gradlew build                   # compile + every test in every module
 ./gradlew test                    # tests only
