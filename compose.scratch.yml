@@ -1,0 +1,10 @@
+# Use with scripts/with-postgres.sh and a fresh project name.
+services:
+  postgres:
+    container_name: !reset null
+    healthcheck:
+      # The temporary server during first startup accepts only Unix sockets.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "dispatch", "-d", "dispatch"]
+    ports: !override
+      - target: 5432
+        host_ip: "127.0.0.1"

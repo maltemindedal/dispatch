@@ -23,6 +23,37 @@ The suite has a few hundred tests (run `./gradlew test` for the current count). 
 timing-heavy tests use a controllable clock instead of sleeps, which keeps the suite fast and
 avoids flaky timing.
 
+### Sharing a machine
+
+When several checkouts build at once, use the local launcher from the repo root.
+It passes a positive `AGENT_TEST_WORKERS` hint to Gradle as `--max-workers` if it is
+below the available CPU count. An explicit worker setting takes precedence. The launcher
+ignores the hint when it is invalid or `CI=true`. The build cache stays on.
+`verify.sh` uses this launcher too.
+
+```bash
+AGENT_TEST_WORKERS=2 ./scripts/gradle.sh :dispatch-core:test
+```
+
+For a fresh PostgreSQL instance, run a foreground command with
+[`with-postgres.sh`](scripts/with-postgres.sh). This needs Python 3, a local Docker Unix socket
+and Compose with `!override` support. Build the jar once, then start the app on a
+free loopback port.
+
+```bash
+./scripts/gradle.sh :dispatch-api:bootJar
+./scripts/with-postgres.sh java -jar dispatch-api/build/libs/dispatch-api-0.1.0-SNAPSHOT.jar \
+    --server.address=127.0.0.1 --server.port=0
+```
+
+The script waits for PostgreSQL over TCP, selects the `postgres` profile and prints the
+`DISPATCH_DB_URL` it gives the command. Each run has its own Compose project, loopback
+port and volume. Keep the command in the foreground and leave the profile and datasource
+settings to the script. On cancellation the command group has about two seconds
+to finish before the script stops it. On exit, even on failure, the script
+removes that project and its volume. The usual `docker compose up -d`
+database and the Testcontainers tests are separate.
+
 ## Dependency updates
 
 [`.github/dependabot.yml`](.github/dependabot.yml) proposes updates weekly for the GitHub
