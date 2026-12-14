@@ -242,7 +242,7 @@ docker run --rm -v "$PWD:/work" -w /work \
   | The dispatcher and sweeper survive any `Throwable` from the store and back off one interval of their own. `BackgroundLoop` is the one home of that catch, the backoff and the stop, so a new background thread runs on it instead of its own loop or a `ScheduledExecutorService`, which drops a task that throws. The first sweep waits one maintenance interval and `QueueMaintenance.close()` does not wait for the sweeper | `BackgroundErrorResilienceTest`, `QueueMaintenanceTest`, `SweeperTimingTest` |
   | `WorkerPool` has one lifecycle fact, `state`. It moves only under the pool's `lifecycle` lock, in the same step as the executor and dispatcher it implies, so a `shutdown()` that lands inside `start()` or the first `dispatchOnce()` stops what they built. Ask `state` instead of adding a flag beside it | `WorkerPoolLifecycleRaceTest` |
   | `JobQueue` starts the pool before the sweeper; Spring starts the queue on `ApplicationReadyEvent` | `JobQueueLifecycleRaceTest`, `QueueStartupTest` |
-  | `Scope.matching` skips locked rows; `Scope.byId` waits for them, so an operator action answers about the real state | the skipping side by `ConcurrentInstancesIntegrationTest`; nothing tests the waiting |
+  | `Scope.matching` skips locked rows; `Scope.byId` waits for them, so an operator action answers about the real state | `ConcurrentInstancesIntegrationTest.claimSkipsWhileCancelWaits` |
 
 ## Agent skills
 
@@ -252,9 +252,10 @@ docker run --rm -v "$PWD:/work" -w /work \
 both: its directory in `.agents/skills/` and its link in `.claude/skills/`.
 
 - `verify-dispatch` launches its own app (dev profile, H2) on a free loopback port and drives the REST
-  API: submit to COMPLETED, validation refusals, dead letter and retry, schedule and cancel. It also
-  runs `:dispatch-core:test` and, with Docker, `./gradlew build`. Run
-  `.agents/skills/verify-dispatch/scripts/verify.sh all` and read its exit status. Evidence goes to
+  API through submission, validation refusals, dead letter, manual retry, listing and cancellation.
+  Run `.agents/skills/verify-dispatch/scripts/verify.sh all` and read the status and skip lines.
+  With Docker it runs `./gradlew build`. Without Docker it runs `local-test` (core, lint, H2 and
+  selected API tests). A zero exit with a skip leaves PostgreSQL unverified. Evidence goes to
   `/tmp/dispatch-verify/<run>/`.
 
 ## Docs

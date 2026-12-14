@@ -39,6 +39,7 @@ dependencies {
     // Boot 4 moved the H2 console out of the core auto-configuration into its own module.
     runtimeOnly("org.springframework.boot:spring-boot-h2console")
 
+    testImplementation(testFixtures(project(":dispatch-core")))
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     // Boot 4 split the web test support out of spring-boot-starter-test: MockMvc's auto-configuration
     // and RestTestClient's each have their own module now.

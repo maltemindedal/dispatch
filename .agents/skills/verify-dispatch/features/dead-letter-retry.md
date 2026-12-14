@@ -4,8 +4,8 @@ A handler's permanent failure sends the job straight to `DEAD`. An operator can 
 
 ## Sub-features
 
-- `dead-letter` takes a `send-email` job with no `to` to `DEAD`.
-- `retry-dead` returns 200 for `POST /jobs/{id}/retry` on a DEAD job.
+- `dead-letter` takes a `send-email` job with no `to` and `maxRetries` 2 to `DEAD` on attempt 1.
+- `retry-dead` returns 200 for `POST /jobs/{id}/retry` on a DEAD job. The same ID returns in `PENDING` on attempt 0 with both retries available.
 - `retry-conflict` returns 409 for a retry of a COMPLETED job.
 
 ## How to get to it (user POV)
@@ -18,7 +18,7 @@ Preconditions:
 
 - `verify.sh launch` and `verify.sh submit` ran in this run (`retry-conflict` reuses the COMPLETED job).
 
-- **Lifecycle.** Run `verify.sh lifecycle`. The output shows `PASS permanent failure dead-letters job`, `PASS POST /jobs/{id}/retry on a DEAD job returns 200` and `PASS retry of a COMPLETED job is refused with 409`.
+Run `verify.sh lifecycle`. Compare `dead-get.body`, `retry.body` and `retry-get.body`. Both GETs show `DEAD` on attempt 1. Between `dead-before.body` and `retry-stats.body`, `thisInstance.deadLettered` must rise by two.
 
 ## Gotchas
 

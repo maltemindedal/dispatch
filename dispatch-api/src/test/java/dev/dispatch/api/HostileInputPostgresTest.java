@@ -26,6 +26,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.annotation.AnnotatedElementUtils;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -60,6 +61,7 @@ import tools.jackson.databind.json.JsonMapper;
         "dispatch.maintenance-interval=1h"
 })
 @ActiveProfiles("postgres")
+@DirtiesContext // Close the queue and pool before this class's PostgreSQL container stops.
 @Import(TestHandlers.class)
 @DisplayName("Hostile input on PostgreSQL")
 class HostileInputPostgresTest {
