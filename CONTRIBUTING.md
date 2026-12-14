@@ -36,7 +36,7 @@ AGENT_TEST_WORKERS=2 ./scripts/gradle.sh :dispatch-core:test
 ```
 
 For a fresh PostgreSQL instance, run a foreground command with
-[`with-postgres.sh`](scripts/with-postgres.sh). This needs a local Docker Unix socket
+[`with-postgres.sh`](scripts/with-postgres.sh). This needs Python 3, a local Docker Unix socket
 and Compose with `!override` support. Build the jar once, then start the app on a
 free loopback port.
 
@@ -49,8 +49,9 @@ free loopback port.
 The script waits for PostgreSQL over TCP, selects the `postgres` profile and prints the
 `DISPATCH_DB_URL` it gives the command. Each run has its own Compose project, loopback
 port and volume. Keep the command in the foreground and leave the profile and datasource
-settings to the script. When the command exits, even on failure,
-the script removes that project and its volume. The usual `docker compose up -d`
+settings to the script. On cancellation the command group has about two seconds
+to finish before the script stops it. On exit, even on failure, the script
+removes that project and its volume. The usual `docker compose up -d`
 database and the Testcontainers tests are separate.
 
 ## Dependency updates

@@ -29,9 +29,18 @@ db=(docker --host "$endpoint" compose -p "dispatch-scratch-$id"
 child=
 
 cleanup() {
+    trap '' INT TERM
     if [[ -n $child ]]; then
-        kill "$child" 2>/dev/null || true
-        wait "$child" || true
+        # Before setsid runs, only the child exists.
+        kill -TERM -- "-$child" 2>/dev/null || kill -TERM "$child" 2>/dev/null || true
+        # A shell can exit while its children still need the database to finish.
+        # Give the whole group about two seconds before forcing it to stop.
+        for i in {1..40}; do
+            kill -0 -- "-$child" 2>/dev/null || break
+            sleep 0.05
+        done
+        kill -KILL -- "-$child" 2>/dev/null || true
+        wait "$child" 2>/dev/null || true
     fi
     "${db[@]}" down --volumes
 }
@@ -59,7 +68,18 @@ export SPRING_DATASOURCE_URL=$DISPATCH_DB_URL SPRING_DATASOURCE_HIKARI_JDBCURL=$
 export SPRING_DATASOURCE_USERNAME=$DISPATCH_DB_USER SPRING_DATASOURCE_PASSWORD=$DISPATCH_DB_PASSWORD
 echo "DISPATCH_DB_URL=$DISPATCH_DB_URL" >&2
 
-"$@" <&0 &
+# Give the command and its descendants a group separate from the caller.
+# Python provides setsid on macOS too. Keep stdin open for the command.
+python3 -c '
+import os, signal, sys
+os.setsid()
+signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+try:
+    os.execvp(sys.argv[1], sys.argv[1:])
+except OSError as error:
+    print(error, file=sys.stderr)
+    sys.exit(127 if isinstance(error, FileNotFoundError) else 126)
+' "$@" <&0 &
 child=$!
 status=0
 wait "$child" || status=$?
