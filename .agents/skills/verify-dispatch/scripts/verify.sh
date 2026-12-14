@@ -56,20 +56,20 @@ doctor() {
 }
 
 core_test() {
-  run core-test ./scripts/gradle.sh --no-daemon :dispatch-core:test || FAILED=1
+  run core-test ./gradlew --no-daemon :dispatch-core:test || FAILED=1
   expect "dispatch-core tests pass" "$ART/core-test.exit" "^0$"
   expect "gradle reports BUILD SUCCESSFUL" "$ART/core-test.stdout" "^BUILD SUCCESSFUL"
 }
 
 build() {
   if ! docker_ok; then echo "  SKIP build: no Docker daemon, so ./gradlew build did not run. The dispatch-api unit tests and all dispatch-postgres tests are skipped; only the dispatch-core tests (core-test) ran"; SKIPPED=1; return; fi
-  run build ./scripts/gradle.sh --no-daemon build || FAILED=1
+  run build ./gradlew --no-daemon build || FAILED=1
   expect "./gradlew build passes (CI's whole gate)" "$ART/build.exit" "^0$"
 }
 
 launch() {
   if [ -s "$ART/app.pid" ] && kill -0 "$(cat "$ART/app.pid")" 2>/dev/null; then echo "  FAIL an app from this run is already up; run stop first"; FAILED=1; return 1; fi
-  run bootjar ./scripts/gradle.sh --no-daemon -q :dispatch-api:bootJar || { echo "  FAIL bootJar failed"; FAILED=1; return 1; }
+  run bootjar ./gradlew --no-daemon -q :dispatch-api:bootJar || { echo "  FAIL bootJar failed"; FAILED=1; return 1; }
   local ver jar
   ver="$(sed -n 's/^ *version = "\(.*\)"/\1/p' build.gradle.kts | head -1)"
   jar="dispatch-api/build/libs/dispatch-api-$ver.jar"

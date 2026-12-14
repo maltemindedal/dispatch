@@ -23,17 +23,7 @@ The suite has a few hundred tests (run `./gradlew test` for the current count). 
 timing-heavy tests use a controllable clock instead of sleeps, which keeps the suite fast and
 avoids flaky timing.
 
-### Sharing a machine
-
-When several checkouts build at once, use the local launcher from the repo root.
-It passes a positive `AGENT_TEST_WORKERS` hint to Gradle as `--max-workers` if it is
-below the available CPU count. An explicit worker setting takes precedence. The launcher
-ignores the hint when it is invalid or `CI=true`. The build cache stays on.
-`verify.sh` uses this launcher too.
-
-```bash
-AGENT_TEST_WORKERS=2 ./scripts/gradle.sh :dispatch-core:test
-```
+### Isolated PostgreSQL runs
 
 For a fresh PostgreSQL instance, run a foreground command with
 [`with-postgres.sh`](scripts/with-postgres.sh). This needs Python 3, a local Docker Unix socket
@@ -41,7 +31,7 @@ and Compose with `!override` support. Build the jar once, then start the app on 
 free loopback port.
 
 ```bash
-./scripts/gradle.sh :dispatch-api:bootJar
+./gradlew :dispatch-api:bootJar
 ./scripts/with-postgres.sh java -jar dispatch-api/build/libs/dispatch-api-0.1.0-SNAPSHOT.jar \
     --server.address=127.0.0.1 --server.port=0
 ```
