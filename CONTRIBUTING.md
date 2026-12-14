@@ -44,6 +44,13 @@ to finish before the script stops it. On exit, even on failure, the script
 removes that project and its volume. The usual `docker compose up -d`
 database and the Testcontainers tests are separate.
 
+If startup or the command fails, the script tries to save the last 200 lines of
+PostgreSQL logs before cleanup. It prints the private temporary file's path to
+stderr. Collection stops after five seconds or 2 MiB. The script reports collection
+errors and preserves the original exit status. Logs can contain SQL and job data.
+Keep them private and delete them when you finish investigating. Successful runs
+leave no log.
+
 ## Dependency updates
 
 [`.github/dependabot.yml`](.github/dependabot.yml) proposes updates weekly for the GitHub

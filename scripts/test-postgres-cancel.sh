@@ -10,6 +10,7 @@ cat > "$tmp/docker" <<'SH'
 case "$*" in
     "context inspect "*) echo unix:///test.sock ;;
     *"port postgres 5432") echo 127.0.0.1:12345 ;;
+    *" logs "*" postgres") echo logs >> "$events"; echo "cancelled" ;;
     *"down --volumes") echo down >> "$events" ;;
 esac
 SH
@@ -29,7 +30,7 @@ with open(sys.argv[1], "w") as pid:
     print(os.getpid(), file=pid)
 time.sleep(15)
 PY
-PATH="$tmp:$PATH" "$(dirname "$0")/with-postgres.sh" \
+TMPDIR="$tmp" PATH="$tmp:$PATH" "$(dirname "$0")/with-postgres.sh" \
     sh -c 'python3 "$1/first" "$1/pid" && touch "$1/second"' test "$tmp" &
 wrapper=$!
 for i in {1..100}; do
@@ -43,7 +44,7 @@ wait "$wrapper" || status=$?
 [[ $status == 143 && ! -e $tmp/second ]]
 for i in {1..50}; do
     if ! kill -0 "$first" 2>/dev/null; then
-        diff -u <(printf 'flushed\ndown\n') "$events"
+        diff -u <(printf 'flushed\nlogs\ndown\n') "$events"
         exit 0
     fi
     sleep 0.02
