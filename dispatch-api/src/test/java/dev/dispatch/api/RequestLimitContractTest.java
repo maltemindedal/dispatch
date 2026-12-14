@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.dispatch.core.job.Job;
 import dev.dispatch.core.job.JobSubmission;
 import dev.dispatch.core.store.JobStore;
+import dev.dispatch.core.testing.MutableClock;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 
 /**
@@ -39,6 +41,7 @@ import org.springframework.test.context.ActiveProfiles;
                 "dispatch.maintenance-interval=1h"
         })
 @ActiveProfiles("dev")
+@Import(ContractClock.class)
 @DisplayName("Request size limit")
 class RequestLimitContractTest {
 
@@ -52,6 +55,9 @@ class RequestLimitContractTest {
     @Autowired
     private JobStore store;
 
+    @Autowired
+    private MutableClock clock;
+
     @BeforeEach
     void emptyStore() {
         store.deleteAll();
@@ -62,6 +68,7 @@ class RequestLimitContractTest {
     void oversizeBodyIsRefused() throws Exception {
         HttpResponse<String> under = post(bodyOfLength(LIMIT / 2));
         assertThat(under.statusCode()).as(under.body()).isEqualTo(201);
+        assertThat(under.body()).contains("\"state\":\"SCHEDULED\"");
 
         HttpResponse<String> over = post(bodyOfLength(LIMIT * 4));
         assertThat(over.statusCode()).isEqualTo(413);
@@ -99,7 +106,7 @@ class RequestLimitContractTest {
     void storedPayloadsAreNotBound() throws Exception {
         String big = "{\"k\":\"" + "x".repeat(LIMIT * 10) + "\"}";
         Job job = store.insert(new JobSubmission("send-email", big, 0, 3,
-                Instant.parse(FUTURE)), Instant.now());
+                Instant.parse(FUTURE)), clock.instant());
 
         HttpResponse<String> response = get("/jobs/" + job.id());
 

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.dispatch.core.job.Job;
 import dev.dispatch.core.job.JobSubmission;
 import dev.dispatch.core.store.JobStore;
+import dev.dispatch.core.testing.MutableClock;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 
 /**
@@ -47,6 +49,7 @@ import org.springframework.test.context.ActiveProfiles;
                 "dispatch.maintenance-interval=1h"
         })
 @ActiveProfiles("dev")
+@Import(ContractClock.class)
 @DisplayName("REST wire contract")
 class RestContractTest {
 
@@ -64,6 +67,9 @@ class RestContractTest {
 
     @Autowired
     private JobStore store;
+
+    @Autowired
+    private MutableClock clock;
 
     @BeforeEach
     void emptyStore() {
@@ -104,10 +110,8 @@ class RestContractTest {
         Response r = post("{\"type\":\"send-email\",\"scheduledAt\":\"" + FUTURE + "\"}");
 
         // normalized() masks these two fields, so read them from the raw body.
-        assertThat(r.body()).containsPattern(
-                "\"createdAt\":\"\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z\"");
-        assertThat(r.body()).containsPattern(
-                "\"updatedAt\":\"\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z\"");
+        assertThat(r.body()).contains("\"createdAt\":\"" + clock.instant() + "\"",
+                "\"updatedAt\":\"" + clock.instant() + "\"");
         assertThat(r.body()).contains("\"scheduledAt\":\"2027-01-01T00:00:00Z\"");
     }
 
@@ -271,7 +275,9 @@ class RestContractTest {
     @DisplayName("GET /jobs lists newest first and honours status, type, limit and offset")
     void listJobs() {
         post("{\"type\":\"send-email\",\"priority\":1,\"scheduledAt\":\"" + FUTURE + "\"}");
+        clock.advance(Duration.ofSeconds(1));
         post("{\"type\":\"resize-image\",\"priority\":2,\"scheduledAt\":\"" + FUTURE + "\"}");
+        clock.advance(Duration.ofSeconds(1));
         post("{\"type\":\"send-email\",\"priority\":3,\"scheduledAt\":\"" + FUTURE + "\"}");
 
         Response all = get("/jobs");
@@ -364,7 +370,7 @@ class RestContractTest {
     void leaseAndErrorFieldsAreExposed() {
         Job dead = deadJob(0);
         Job running = insertDue("resize-image");
-        store.claim(WORKER, 1, Duration.ofMinutes(5), Instant.now());
+        store.claim(WORKER, 1, Duration.ofMinutes(5), clock.instant());
 
         assertThat(get("/jobs/" + dead.id()).normalized()).isEqualTo("{\"id\":\"<id>\","
                 + "\"type\":\"send-email\",\"payload\":{},\"priority\":0,\"maxRetries\":0,"
@@ -393,7 +399,7 @@ class RestContractTest {
                 "No job with id " + id, "/jobs/" + id);
 
         Job running = insertDue("send-email");
-        store.claim(WORKER, 1, Duration.ofMinutes(5), Instant.now());
+        store.claim(WORKER, 1, Duration.ofMinutes(5), clock.instant());
         Response conflict = send("DELETE", "/jobs/" + running.id(), null, null);
         assertThat(conflict.status()).isEqualTo(409);
         assertThat(conflict.contentType()).isEqualTo(PROBLEM_JSON);
@@ -442,7 +448,7 @@ class RestContractTest {
 
     /** A PENDING job, due since {@link #PAST}. Nothing claims it: the queue is inert. */
     private Job insertDue(String type) {
-        return store.insert(new JobSubmission(type, "{}", 0, 3, PAST), Instant.now());
+        return store.insert(new JobSubmission(type, "{}", 0, 3, PAST), clock.instant());
     }
 
     /**
@@ -451,10 +457,10 @@ class RestContractTest {
      */
     private Job deadJob(int maxRetries) {
         Job job = store.insert(new JobSubmission("send-email", "{}", 0, maxRetries, PAST),
-                Instant.now());
-        Job claimed = store.claim(WORKER, 1, Duration.ofMinutes(5), Instant.now()).get(0);
+                clock.instant());
+        Job claimed = store.claim(WORKER, 1, Duration.ofMinutes(5), clock.instant()).get(0);
         assertThat(claimed.id()).as("the claim took the job just inserted").isEqualTo(job.id());
-        return store.deadLetter(claimed.lease(), "boom", Instant.now()).orElseThrow();
+        return store.deadLetter(claimed.lease(), "boom", clock.instant()).orElseThrow();
     }
 
     private void assertProblem(

@@ -8,10 +8,13 @@ import dev.dispatch.core.engine.JobQueue;
 import dev.dispatch.core.engine.QueueConfig;
 import dev.dispatch.core.handler.InMemoryJobHandlerRegistry;
 import dev.dispatch.core.job.Job;
+import dev.dispatch.core.job.JobActionResult;
 import dev.dispatch.core.job.JobState;
 import dev.dispatch.core.job.JobSubmission;
 import dev.dispatch.core.retry.RetryPolicy;
+import dev.dispatch.core.store.JobSelection;
 import dev.dispatch.core.store.JobStore;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -19,8 +22,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -179,7 +186,6 @@ class ConcurrentInstancesIntegrationTest {
             List<Job> claimedByB = storeB.claim("b", 10, Duration.ofMinutes(5), now);
 
             assertThat(claimedByA).hasSize(10);
-            // SKIP LOCKED means B walked past A's rows rather than blocking on them.
             assertThat(claimedByB).hasSize(10);
             assertThat(claimedByA).extracting(Job::id)
                     .doesNotContainAnyElementsOf(claimedByB.stream().map(Job::id).toList());
@@ -187,6 +193,56 @@ class ConcurrentInstancesIntegrationTest {
         } finally {
             poolA.close();
             poolB.close();
+        }
+    }
+
+    @Test
+    @DisplayName("a peer skips a claim in progress but cancellation waits for its committed state")
+    void claimSkipsWhileCancelWaits() throws Exception {
+        try (var pool = PostgresTestSupport.pool(POSTGRES, 3);
+                var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            JdbcJobRows rows = new JdbcJobRows(pool);
+            JobStore store = JobStore.over(rows);
+            Instant now = Instant.parse("2026-01-01T00:00:00Z");
+            Duration lease = Duration.ofMinutes(5);
+            Job first = store.insert(new JobSubmission("shared-work", "{}", 10, 3, null), now);
+            Job next = store.insert(new JobSubmission("shared-work", "{}", 0, 3, null), now);
+
+            Future<JobActionResult> cancellation = rows.inExclusiveScope(scope -> {
+                Job held = scope.matching(JobSelection.CLAIMABLE, now, 1).getFirst();
+                assertThat(held.id()).isEqualTo(first.id());
+                scope.write(List.of(held.claimedBy("a", UUID.randomUUID(), now, lease)));
+
+                // A blocking claim must fail the test before this transaction releases the row.
+                List<Job> peer = CompletableFuture
+                        .supplyAsync(() -> store.claim("b", 1, lease, now), executor)
+                        .orTimeout(10, TimeUnit.SECONDS).join();
+                assertThat(peer).extracting(Job::id).containsExactly(next.id());
+
+                Future<JobActionResult> cancel = executor.submit(() -> store.cancel(first.id()));
+                await().atMost(Duration.ofSeconds(10))
+                        .failFast("cancel returned before the claim committed", cancel::isDone)
+                        .until(() -> hasBlockedSession(pool));
+                return cancel;
+            });
+
+            assertThat(cancellation.get(10, TimeUnit.SECONDS))
+                    .isInstanceOfSatisfying(JobActionResult.WrongState.class, refusal -> {
+                        assertThat(refusal.observed().id()).isEqualTo(first.id());
+                        assertThat(refusal.observed().state()).isEqualTo(JobState.RUNNING);
+                    });
+        }
+    }
+
+    /** In this private database only the cancel can be waiting on another transaction. */
+    private static boolean hasBlockedSession(HikariDataSource pool) throws SQLException {
+        try (var connection = pool.getConnection();
+                var statement = connection.createStatement();
+                var result = statement.executeQuery("""
+                        SELECT 1 FROM pg_stat_activity
+                        WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0
+                        """)) {
+            return result.next();
         }
     }
 

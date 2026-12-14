@@ -5,6 +5,7 @@ A job with a future `scheduledAt` waits as `SCHEDULED`. `DELETE` cancels a job t
 ## Sub-features
 
 - `schedule` returns `state` `SCHEDULED` for a future `scheduledAt`.
+- `GET /jobs?status=SCHEDULED` lists the newer email before the image. Adding `type=resize-image` selects only the image. Pages with `limit=1` and offsets 0 and 1 return those IDs in order.
 - `cancel` returns 204 for `DELETE /jobs/{id}`, and a later `GET` returns 404.
 
 ## How to get to it (user POV)
@@ -13,11 +14,7 @@ A job with a future `scheduledAt` waits as `SCHEDULED`. `DELETE` cancels a job t
 
 ## Driving it with verify.sh
 
-Preconditions:
-
-- `verify.sh launch` printed `PASS app ready`.
-
-- **Lifecycle.** Run `verify.sh lifecycle`. The output shows `PASS future scheduledAt gives SCHEDULED`, `PASS DELETE of a SCHEDULED job returns 204` and `PASS the cancelled job is gone (404)`.
+Run `verify.sh launch`, `verify.sh submit` and `verify.sh lifecycle` with one run ID. Inspect `scheduled.body`, `selected.body`, `page-one.body` and `page-two.body`. After both deletes, `remaining.body` must be `[]`.
 
 ## Gotchas
 

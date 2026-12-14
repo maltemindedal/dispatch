@@ -17,6 +17,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -50,6 +51,7 @@ import org.testcontainers.utility.DockerImageName;
 // container's connection details. That is deliberate: a property this file gets wrong (a Hikari
 // setting written as a Duration, say) should fail here rather than at the first real startup.
 @ActiveProfiles("postgres")
+@DirtiesContext // Close the queue and pool before this class's PostgreSQL container stops.
 @AutoConfigureRestTestClient
 @Import(TestHandlers.class)
 @DisplayName("End to end on PostgreSQL")

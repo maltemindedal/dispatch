@@ -4,10 +4,10 @@ An operator submits a job over REST. The dispatcher claims it, a handler runs it
 
 ## Sub-features
 
-- `submit-ok` returns 201 for `POST /jobs`, and the job reaches `COMPLETED`.
+- `submit-ok` returns 201 for `POST /jobs`, and the same job reaches `COMPLETED` on attempt 1 with its payload intact.
 - `submit-unknown-type` returns 422 for an unknown type.
 - `submit-invalid` returns 400 for a missing `type`.
-- `stats` shows the success in `GET /stats` under `thisInstance.succeeded`.
+- `stats` checks that `thisInstance.succeeded` rises by one.
 
 ## How to get to it (user POV)
 
@@ -19,8 +19,8 @@ Preconditions:
 
 - `verify.sh launch` printed `PASS app ready`.
 
-- **Submit.** Run `verify.sh submit`. Every check PASSes, including `job <id> was claimed and reached COMPLETED`.
-- **Proof.** `submit.body`, `submit-get.body` (final state) and `stats.body`.
+- **Submit.** Run `verify.sh submit`. Every check PASSes, including `job <id> reached COMPLETED on attempt 1`.
+- **Proof.** `submit.body`, `submit-get.body` (final state), `stats-before.body` and `stats.body`.
 
 ## Gotchas
 
