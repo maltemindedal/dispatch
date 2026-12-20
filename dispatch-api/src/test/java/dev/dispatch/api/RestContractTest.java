@@ -284,6 +284,27 @@ class RestContractTest {
         assertThat(get(response.location()).body()).contains("\"payload\":[{\"n\":1},{\"n\":2}]");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "\"priority\":-1.9", "\"priority\":\"8\"", "\"priority\":\"\"",
+            "\"maxRetries\":-0.5", "\"maxRetries\":1e2", "\"maxRetries\":\"2\""})
+    @DisplayName("POST /jobs requires integer tokens for priority and maxRetries")
+    void integerFields(String field) {
+        assertProblem(post("{\"type\":\"send-email\"," + field + "}"), 400, "Invalid request",
+                "The request body is missing or is not valid JSON of the expected shape", "/jobs");
+        assertThat(get("/jobs").body()).isEqualTo("[]");
+    }
+
+    @Test
+    @DisplayName("POST /jobs keeps integer defaults for explicit null and allows decimals in payloads")
+    void integerDefaults() {
+        Response response = post("""
+                {"type":"send-email","priority":null,"maxRetries":null,"payload":[1.25,"2"],"scheduledAt":"%s"}
+                """.formatted(FUTURE));
+        assertThat(response.status()).isEqualTo(201);
+        assertThat(response.body()).contains("\"payload\":[1.25,\"2\"],\"priority\":0,\"maxRetries\":3,");
+    }
+
     @Test
     @DisplayName("POST /jobs refuses overflowing payload numbers even in nested arrays and objects")
     void payloadOverflow() {

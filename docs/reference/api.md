@@ -44,9 +44,12 @@ Whitespace around the document is allowed.
 | --- | --- | --- | --- |
 | `type` | string, ≤ 255 UTF-16 code units | yes | Nonblank handler routing key. NUL and unpaired surrogates are invalid. |
 | `payload` | any JSON | no | Parsed and serialized again. Missing or `null` becomes `{}`. Unpaired UTF-16 surrogates use `\uXXXX` escapes. The default request limit is 1 MiB. |
-| `priority` | integer | no | Higher runs first; omit for the normal band (`0`). |
+| `priority` | signed 32-bit integer | no | Higher runs first; omit for the normal band (`0`). |
 | `maxRetries` | integer, 0 to 2147483646 | no | Retries beyond the first attempt. Default `3`. |
 | `scheduledAt` | ISO-8601 instant | no | Requested due time. All stores round up to a whole microsecond. Omit to run as soon as possible. A future instant submits the job as `SCHEDULED`. Must lie between `0001-01-01T00:00:00Z` and `9999-12-31T23:59:59.999999Z`; anything outside is a `400`. |
+
+For `priority` and `maxRetries`, use JSON integers. Strings, decimals and exponent notation
+return `400`. Omitting either field or sending `null` selects its default.
 
 Floating-point payload numbers use double precision. Values can round or underflow to zero.
 Overflow such as `1e400` anywhere in the payload returns `400` with the detail

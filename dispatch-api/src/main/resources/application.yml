@@ -23,6 +23,9 @@ spring:
       strict-duplicate-detection: true
     deserialization:
       fail-on-trailing-tokens: true
+      accept-float-as-int: false
+    mapper:
+      allow-coercion-of-scalars: false
 
 server:
   # The API has no authentication. External access requires an explicit server.address.
