@@ -42,10 +42,9 @@ that needs a new transition adds a `Transition` constant together with the code 
 
 These are what the six states are *for*:
 
-- **`SCHEDULED` vs `FAILED`.** Both hold a future `scheduled_at` and both are invisible to
-  claiming until it passes. `SCHEDULED` means "delayed, never attempted"; `FAILED` means
-  "attempted, waiting out a backoff". Collapsing them would make `GET /stats` unable to
-  distinguish a healthy backlog from a retry storm.
+- **`SCHEDULED` vs `FAILED`.** A scheduled job awaits its first claim. A failed job has
+  spent an attempt and awaits a retry. Both need a sweep to promote them once due, even
+  with zero backoff. Separate states let `GET /stats` distinguish delayed work from retries.
 - **`FAILED` vs `DEAD`.** `FAILED` is transient. A sweeper will promote it. `DEAD` is the
   dead-letter state, and only an operator (`POST /jobs/{id}/retry`) gets a job out of it.
 - **There is no `CANCELLED`.** Cancellation removes the row and prevents further claims.

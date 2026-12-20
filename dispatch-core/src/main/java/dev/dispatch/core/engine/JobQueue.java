@@ -26,17 +26,34 @@ import org.slf4j.LoggerFactory;
  * <p>Deliberately plain Java. Nothing here knows what Spring is, and swapping the in-memory rows
  * for {@code JdbcJobRows} is a one-line change at the call site.
  *
- * <p>Typical use:
+ * <p>Run a single batch by hand. Wait for the worker and check the stored outcome before
+ * closing the queue. Closing stops new claims, so it cannot guarantee that pending jobs run.
  * <pre>{@code
- * var registry = new InMemoryJobHandlerRegistry().register("email", new EmailJobHandler());
- * try (var queue = JobQueue.builder()
- *         .store(JobStore.inMemory())
- *         .registry(registry)
- *         .build()) {
- *     queue.start();
- *     queue.submit(JobSubmission.of("email", "{\"to\":\"a@b.c\"}"));
- * }   // close() drains in-flight work before returning
+ * import dev.dispatch.core.engine.JobQueue;
+ * import dev.dispatch.core.handler.InMemoryJobHandlerRegistry;
+ * import dev.dispatch.core.job.JobState;
+ * import dev.dispatch.core.store.JobStore;
+ * import java.time.Duration;
+ *
+ * class OneJob {
+ *     public static void main(String[] args) throws InterruptedException {
+ *         var registry = new InMemoryJobHandlerRegistry()
+ *                 .register("print", context -> System.out.println(context.payload()));
+ *         try (var queue = JobQueue.builder().store(JobStore.inMemory()).registry(registry).build()) {
+ *             var job = queue.submit("print", "Hello from dispatch");
+ *             if (!queue.dispatchOnce().awaitCompletion(Duration.ofSeconds(5))) {
+ *                 throw new IllegalStateException("Timed out waiting for the worker");
+ *             }
+ *             var state = queue.find(job.id()).orElseThrow().state();
+ *             if (state != JobState.COMPLETED) {
+ *                 throw new IllegalStateException("Unexpected job state " + state);
+ *             }
+ *         }
+ *     }
+ * }
  * }</pre>
+ * For continuous processing, call {@link #start()} instead of {@link #dispatchOnce()}
+ * and keep the queue open for the lifetime of the application.
  */
 public final class JobQueue implements AutoCloseable {
 
@@ -75,7 +92,8 @@ public final class JobQueue implements AutoCloseable {
     }
 
     /**
-     * Starts the worker pool and the sweeper. Until this is called, nothing executes.
+     * Starts the background dispatcher and sweeper. For manual processing, use
+     * {@link #dispatchOnce()} and {@link #sweep()} instead.
      *
      * <p>The pool goes first because it can refuse. If {@link #dispatchOnce()}
      * already owns it, this throws, and a sweeper started a line earlier would have kept running

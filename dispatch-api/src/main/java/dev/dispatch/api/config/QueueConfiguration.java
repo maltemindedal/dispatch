@@ -111,8 +111,8 @@ public class QueueConfiguration {
      * <p>{@code destroyMethod = "close"} is what satisfies the graceful-shutdown requirement: on
      * SIGTERM Spring stops accepting HTTP requests (see {@code server.shutdown: graceful}), then
      * destroys this bean, which stops claiming and drains in-flight jobs within the configured
-     * deadline. Anything still running past that deadline is interrupted and lands back on the
-     * queue for another instance. Closing a queue that never started is a no-op.
+     * deadline. After that, the queue requests interruption. A handler can still finish,
+     * fail or leave its lease for a sweep. A retry requires remaining budget.
      */
     @Bean(destroyMethod = "close")
     JobQueue jobQueue(

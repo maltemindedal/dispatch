@@ -26,9 +26,9 @@ import java.util.function.UnaryOperator;
  *
  * <p>Every rule about jobs in storage lives here, once: which rows are claimable and in what order
  * ({@link JobSelection}), when a cancel or a manual retry is refused, and the check that a worker
- * still holds its lease before its result is recorded. Underneath sits {@link JobRows}, a seam that
- * knows how to hold rows exclusively and nothing else. One adapter uses a map under a lock, and SQL rows
- * under {@code FOR UPDATE} in the other.
+ * still holds its lease before its result is recorded. {@link JobRows} provides ordinary reads
+ * and exclusive access for updates. The map uses a single lock. JDBC takes row locks with
+ * {@code FOR UPDATE} when a decision depends on the state of a row.
  *
  * <p>That split is the point. These rules used to be written once per adapter, and two of them had
  * quietly come apart: the in-memory claim order carried an id tiebreak the SQL did not, and the
@@ -51,8 +51,8 @@ import java.util.function.UnaryOperator;
  *       that same worker's own later attempt. Every lease gets a new id, so this holds even
  *       when a manual retry makes the later claim attempt 1 again. There is no way to record an
  *       outcome without a lease, so there is no way to skip the check.</li>
- *   <li><b>Atomic transitions.</b> Each method is a single atomic unit against concurrent
- *       callers.</li>
+ *   <li><b>Atomic transitions.</b> Checking a row and changing it happen in the same
+ *       exclusive scope. Ordinary queries give no guarantee about later writes.</li>
  *   <li><b>One failure vocabulary.</b> Storage failures become {@link JobStoreException} values,
  *       whatever the underlying technology. "No such job" and "wrong state" are answers, not
  *       failures, and arrive as return values.</li>

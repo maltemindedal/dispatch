@@ -11,9 +11,10 @@ components inside the engine, and separate roles for platform and virtual thread
 | `dispatch-postgres` | `dispatch-core` | `JdbcJobRows`, the same engine backed by PostgreSQL or H2 and using `SELECT ... FOR UPDATE SKIP LOCKED`. Still no Spring. |
 | `dispatch-api` | both | Spring Boot: REST controllers, configuration properties, profile wiring. |
 
-Dependencies only point inward. `dispatch-core` cannot see Spring or JDBC. The build enforces that rather than good intentions: `dispatch-core` has a `module-info.java` that
-requires only SLF4J, so `javac` rejects JDBC there. It is why the engine runs fine in a
-plain `main` method (`JobQueue`'s class Javadoc shows the four-line version).
+Dependencies point inward. The core module descriptor requires only SLF4J, so
+`javac` rejects JDBC and Spring imports there. The [JobQueue example](../../dispatch-core/src/main/java/dev/dispatch/core/engine/JobQueue.java)
+runs one batch in plain Java. It waits for the worker and reads the stored result before
+closing. Calling `close()` stops new claims, so pending work can remain in the queue.
 
 ## Components and data flow
 
@@ -62,24 +63,28 @@ flowchart LR
   (`JobSelection`), when a cancel or a manual retry is refused, and the check that a worker still
   holds its lease. It is one class, not an interface. Those rules have one home so two adapters
   cannot drift apart on them, which is precisely what had happened before.
-- **`JobRows`** is the persistence seam underneath, and it decides nothing. It holds these rows
-  exclusively and writes them back. `InMemoryJobRows` uses a lock over a map, `JdbcJobRows` uses
-  a transaction and `FOR UPDATE`. Both are held to the same contract test suite
-  (`JobStoreContract`) through `JobStore`. See [store differences](limitations.md#store-differences).
+- **`JobRows`** provides ordinary reads for queries and exclusive access for updates.
+  `byId` and `matching` hold the returned rows until the scope ends. `read`, `list` and
+  `countsByState` can observe changes between calls. The in-memory adapter holds a lock
+  across the whole scope. JDBC uses a transaction and takes row locks for updates.
+  Both run the same `JobStoreContract`. See [store differences](limitations.md#store-differences).
 - **`PayloadCodec`** converts between the JSON the API speaks and the opaque string the engine
   stores. The engine never looks inside payloads. That keeps `dispatch-core` free of a JSON
   dependency and lets handlers pick their own format.
 
 ## The threading model
 
-Each handler runs on a **virtual thread**. These threads are short-lived and mostly blocked on
-I/O, so ten thousand concurrent jobs cost ten thousand cheap stacks instead of ten thousand OS
-threads. Blocking calls inside a handler are fine and expected.
+Each handler runs on a **virtual thread**. Most blocking I/O lets the JVM unmount the
+virtual thread and use its carrier for another task. CPU-intensive work keeps the carrier
+busy while it runs. More virtual threads cannot increase CPU capacity.
 
-The dispatcher is a **platform thread**. There is exactly one, it lives for the whole process,
-and it spends its life blocked in a database call. None of the reasons to prefer a virtual
-thread apply. Using one everywhere merely because they exist is how you end up not knowing what
-they're for.
+On Java 21, [pinning](https://docs.oracle.com/en/java/javase/21/core/virtual-threads.html)
+prevents unmounting during a blocking operation, for example inside a `synchronized`
+block or a native method. A pinned thread that blocks also blocks its carrier.
+
+Each running queue has one **platform thread** for dispatch and one for maintenance.
+A caller can also drive the queue by hand with `dispatchOnce()` and `sweep()` without
+starting those background threads.
 
 The dispatcher reserves a permit for each job before claiming. The pool returns spare permits
 immediately and releases the rest as work finishes. This bounds claims by available capacity.
