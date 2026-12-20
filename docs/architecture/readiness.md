@@ -45,7 +45,7 @@ Check the runtime classpath and packaged jars against advisories on each upgrade
 
 | Priority | Risk | Proposed acceptance check |
 | --- | --- | --- |
-| Medium | Store disagreement | Pin UUID ordering across the sign boundary. Decide how to round or reject sub-microsecond schedules and test all stores. |
+| Medium | Store disagreement | Decide how to round or reject sub-microsecond schedules and test all stores. |
 | Medium | HTTP fidelity | Reject unsupported numbers or preserve their values. Replace internal enum names with public errors. Remove the corresponding exceptions in `HostileInputPostgresTest`. |
 | Medium | Misleading counters | Cover a last lease expiry in `StatsContractTest`. Decide whether `deadLettered` should include it. |
 | Medium | Cached documentation tests | Declare the configuration reference as an API test input, as core does for the lifecycle diagram. A stale default alone should fail a warm build. |

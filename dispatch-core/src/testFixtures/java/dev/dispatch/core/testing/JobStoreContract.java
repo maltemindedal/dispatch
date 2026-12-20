@@ -812,6 +812,26 @@ public abstract class JobStoreContract {
     class SeamSymmetry {
 
         @Test
+        @DisplayName("equal timestamps break ties by unsigned UUID in claims and reverse it in listings")
+        void uuidTiebreakUsesUnsignedOrder() {
+            UUID first = new UUID(0, Long.MAX_VALUE);
+            UUID second = new UUID(0, Long.MIN_VALUE);
+            UUID third = new UUID(Long.MIN_VALUE, 0);
+            var ids = List.of(second, third, first).iterator();
+            try (JobStore tied = createStore(ids::next)) {
+                JobSubmission submission = JobSubmission.of("send-email", "{}");
+                for (int i = 0; i < 3; i++) {
+                    tied.insert(submission, now());
+                }
+
+                assertThat(tied.claim(WORKER, 3, LEASE, now())).extracting(Job::id)
+                        .containsExactly(first, second, third);
+                assertThat(tied.list(JobFilter.all())).extracting(Job::id)
+                        .containsExactly(third, second, first);
+            }
+        }
+
+        @Test
         @DisplayName("job ids come from the injected id source")
         void idsComeFromTheInjectedSource() throws Exception {
             UUID pinned = UUID.fromString("00000000-0000-0000-0000-000000000042");

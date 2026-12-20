@@ -65,7 +65,6 @@ reproducing a failure.
 | Behaviour | In memory | H2 and PostgreSQL |
 | --- | --- | --- |
 | Failed scope | The lock excludes peers but does not undo writes. | JDBC attempts rollback and requests abort if that fails. See [rollback safety](readiness.md#jdbc-rollback-safety). |
-| Tied claim | Java compares signed UUID halves. | Both databases sorted `00000000-0000-0000-0000-000000000001` before `80000000-0000-0000-0000-000000000001`. Java chose the reverse. |
 | Due time | An `Instant` retains nanoseconds. | Both databases rounded a schedule 400 ns after a whole second back to that second. A sweep at that second promoted it. |
 
 For contention, use PostgreSQL. H2 can return an empty claim where PostgreSQL skips a busy

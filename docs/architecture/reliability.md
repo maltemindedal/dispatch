@@ -26,7 +26,7 @@ until that transaction ends. The handler runs outside it. A later claim can take
 after a retry or reclaim.
 
 The in-memory adapter holds a `ReentrantLock` across the scope. Both adapters render the same
-`JobSelection`. They differ in rollback, precision and ordering on ties. See
+`JobSelection`. They differ in rollback and timestamp precision. See
 [store differences](limitations.md#store-differences).
 
 ## Delivery and attempts
@@ -149,8 +149,9 @@ with a one-second `lock_timeout` while a reader holds the table open.
 
 ## Ordering
 
-Claims use `priority DESC, scheduled_at, created_at, id`. The
-[claim index](../../dispatch-postgres/src/main/resources/db/jobs-schema.sql) covers the state
+Claims use `priority DESC, scheduled_at, created_at, id`. All three stores compare the
+UUID bytes as unsigned values. Listings use descending ID to break creation time ties.
+The [claim index](../../dispatch-postgres/src/main/resources/db/jobs-schema.sql) covers the state
 and all but the final ID. The planner can still choose a sort. See
 [known limitations](limitations.md). Ordering applies to available rows within a selection.
 Handlers can start and finish in a different order. A steady stream of higher priority work
