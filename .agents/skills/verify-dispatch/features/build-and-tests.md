@@ -15,7 +15,9 @@ Choose the smallest check that covers the change. Before a PR, run the full buil
 ## Driving it with verify.sh
 
 Run `verify.sh doctor`, then `verify.sh core-test`, `verify.sh local-test` or `verify.sh build`.
-Without Docker, `build` runs `local-test` and prints `SKIP full build`. Report PostgreSQL as unverified even when the script exits zero.
+Use `VERIFY_STRICT=1` with `build` or `all` to reject a skipped full build. See the
+[exit statuses](../SKILL.md#verify-dispatch). Run `scripts/test-verify-coverage.sh` to
+check the fallback and failure results without Docker or Gradle.
 Keep the selections in `local_test` in sync when adding test classes.
 
 ## Gotchas

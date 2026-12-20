@@ -6,11 +6,29 @@ Boot HTTP edge (`dispatch-api`). A change usually has to protect exclusive claim
 fencing under concurrency, the single home of every storage rule, the byte-exact REST contract,
 and the inward-only module arrow.
 
-## Commands
+## Verification
 
-Run from the repo root with JDK 21. While editing, choose the smallest check that covers the
-change. Reuse the Gradle user home (`GRADLE_USER_HOME`, normally `~/.gradle`) across worktrees
-so the wrapper, dependencies and build cache stay warm. Skip `clean` on routine runs.
+Run from the repo root with JDK 21 on `PATH`, Git, Python 3, curl and ps. For a quick check
+without Docker, run `./gradlew :dispatch-core:test`. Full verification needs a running
+Docker daemon for the PostgreSQL Testcontainers tests.
+
+```sh
+VERIFY_STRICT=1 .agents/skills/verify-dispatch/scripts/verify.sh all
+```
+
+This runs the **mandatory pre-PR and CI gate** (`./gradlew build` with Docker), then drives
+the REST API against a private H2 app. Without Docker, the verifier still runs `local-test`
+and the H2 app. PostgreSQL remains unverified. Strict mode exits nonzero with `INCOMPLETE`
+for that skip. The default allows `PASS with SKIP`. Neither satisfies the gate.
+
+Report failures and skips separately in the PR. Evidence goes to `/tmp/dispatch-verify/<run>/`.
+See [verify-dispatch](.agents/skills/verify-dispatch/SKILL.md) for individual steps.
+
+## Focused checks
+
+While editing, choose the smallest check that covers the change. Reuse the Gradle user home
+(`GRADLE_USER_HOME`, normally `~/.gradle`) across worktrees so the wrapper, dependencies and
+build cache stay warm. Skip `clean` on routine runs.
 
 - `./gradlew classes testClasses` compiles all source sets with the per-file lint rules. No Docker.
 - One class: `./gradlew :dispatch-core:test --tests 'dev.dispatch.core.engine.PriorityOrderingTest'`
@@ -31,8 +49,10 @@ docker run --rm -v "$PWD:/work" -w /work \
   eclipse-temurin:21-jdk ./gradlew classes testClasses
 ```
 
-**Before a PR, run `./gradlew build` with Docker.** This is the CI gate. It compiles with
-`-Xlint:all -Werror`, checks repo rules and runs every test in every module.
+## Build requirements
+
+The full build compiles with `-Xlint:all -Werror`, checks repo rules and runs every test in
+every module.
 
 - `checkRepo` needs Git and access to the checkout's Git metadata, including the main repo's
   Git directory for a linked worktree.
@@ -251,13 +271,6 @@ docker run --rm -v "$PWD:/work" -w /work \
 `.claude/skills/`, so each skill there is a relative symlink to its directory in `.agents/skills/`
 (`.claude/skills/verify-dispatch` -> `../../.agents/skills/verify-dispatch`). A new skill needs
 both: its directory in `.agents/skills/` and its link in `.claude/skills/`.
-
-- `verify-dispatch` launches its own app (dev profile, H2) on a free loopback port and drives the REST
-  API through submission, validation refusals, dead letter, manual retry, listing and cancellation.
-  Run `.agents/skills/verify-dispatch/scripts/verify.sh all` and read the status and skip lines.
-  With Docker it runs `./gradlew build`. Without Docker it runs `local-test` (core, lint, H2 and
-  selected API tests). A zero exit with a skip leaves PostgreSQL unverified. Evidence goes to
-  `/tmp/dispatch-verify/<run>/`.
 
 ## Docs
 
