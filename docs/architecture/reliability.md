@@ -88,6 +88,10 @@ run twice; too long and crash recovery crawls.
 
 ## Retries and backoff
 
+The attempt counter is a signed 32-bit integer. The first claim uses one attempt, so a new
+job can request at most 2,147,483,646 retries. Older rows keep their stored budget.
+`Job.maxAttempts()` caps the total at 2,147,483,647 for both failures and expired leases.
+
 On failure the attempt counter has already been incremented (that happened at claim time), so the
 only decision left is whether any budget remains. If yes: `FAILED`, with `scheduled_at` set to
 `now + backoff`. If no: `DEAD`. `JobStore.fail` makes that decision on the row it holds under the

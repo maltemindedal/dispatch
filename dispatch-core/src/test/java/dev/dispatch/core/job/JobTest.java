@@ -46,6 +46,20 @@ class JobTest {
     }
 
     @Test
+    @DisplayName("a legacy oversized budget stops at the last representable attempt")
+    void legacyBudgetCannotOverflow() {
+        Job pending = new Job(UUID.randomUUID(), "test", "{}", 0, Integer.MAX_VALUE,
+                Integer.MAX_VALUE - 1, JobState.PENDING, NOW, NOW, NOW, null, null, null, null);
+        assertThat(pending.retriesRemaining()).isOne();
+        Job last = pending.claimedBy("worker", UUID.randomUUID(), NOW, LEASE);
+        assertThat(last.maxAttempts()).isEqualTo(Integer.MAX_VALUE);
+        assertThat(last.attempt()).isEqualTo(Integer.MAX_VALUE);
+        assertThat(last.retriesRemaining()).isZero();
+        assertThat(last.attemptFailed("failed", RetryPolicy.fixed(LEASE), NOW).state()).isEqualTo(JobState.DEAD);
+        assertThat(last.reclaimed(NOW.plus(LEASE)).state()).isEqualTo(JobState.DEAD);
+    }
+
+    @Test
     @DisplayName("maxRetries=2 means three attempts in total")
     void retryBudgetArithmetic() {
         Job job = pendingJob(2);

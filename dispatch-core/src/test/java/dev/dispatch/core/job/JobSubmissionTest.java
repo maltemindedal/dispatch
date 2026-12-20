@@ -21,6 +21,15 @@ class JobSubmissionTest {
     }
 
     @Test
+    @DisplayName("the retry budget must leave room for the first attempt")
+    void retryBudgetFitsAttemptCounter() {
+        int limit = Integer.MAX_VALUE - 1;
+        assertThat(new JobSubmission("test", "{}", 0, limit, null).maxRetries()).isEqualTo(limit);
+        assertThatThrownBy(() -> new JobSubmission("test", "{}", 0, Integer.MAX_VALUE, null))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("maxRetries");
+    }
+
+    @Test
     @DisplayName("no scheduledAt means as soon as possible")
     void nullScheduleIsAccepted() {
         assertThat(scheduledAt(null).scheduledAt()).isNull();

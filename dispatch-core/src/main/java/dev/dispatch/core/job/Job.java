@@ -100,10 +100,14 @@ public record Job(
                 null);
     }
 
+    /** Older rows may request one more attempt than the counter can hold. */
+    public int maxAttempts() {
+        return Math.min(maxRetries, JobSubmission.MAX_RETRIES) + 1;
+    }
+
     /** Retries still available after the attempts started so far. Never negative. */
     public int retriesRemaining() {
-        int used = Math.max(0, attempt - 1);
-        return Math.max(0, maxRetries - used);
+        return Math.max(0, maxAttempts() - Math.max(1, attempt));
     }
 
     /** True once the current attempt has burned the whole retry budget. */

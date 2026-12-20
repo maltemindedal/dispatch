@@ -24,6 +24,9 @@ public record JobSubmission(
 
     /** Maximum stored type length in UTF-16 code units. */
     public static final int MAX_TYPE_LENGTH = JobText.MAX_NAME_LENGTH;
+    /** The attempt counter must also hold the initial claim. */
+    public static final int MAX_RETRIES = Integer.MAX_VALUE - 1;
+
     public static final int DEFAULT_PRIORITY = 0;
     public static final int DEFAULT_MAX_RETRIES = 3;
 
@@ -46,6 +49,9 @@ public record JobSubmission(
         JobText.requireStorable("payload", payload);
         if (maxRetries < 0) {
             throw new IllegalArgumentException("maxRetries must not be negative: " + maxRetries);
+        }
+        if (maxRetries > MAX_RETRIES) {
+            throw new IllegalArgumentException("maxRetries must be at most " + MAX_RETRIES);
         }
         if (scheduledAt != null && (scheduledAt.isBefore(EARLIEST_SCHEDULED_AT)
                 || scheduledAt.isAfter(LATEST_SCHEDULED_AT))) {

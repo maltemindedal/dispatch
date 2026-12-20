@@ -1,6 +1,7 @@
 package dev.dispatch.api.web.dto;
 
 import dev.dispatch.core.job.JobSubmission;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -37,6 +38,7 @@ public record SubmitJobRequest(
         Integer priority,
 
         @Min(value = 0, message = "maxRetries must not be negative")
+        @Max(value = JobSubmission.MAX_RETRIES, message = "maxRetries must be at most {value}")
         Integer maxRetries,
 
         Instant scheduledAt) {

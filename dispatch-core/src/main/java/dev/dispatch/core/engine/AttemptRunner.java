@@ -153,7 +153,7 @@ final class AttemptRunner {
                     job.attempt());
         } else {
             log.warn("Job {} ({}) failed on attempt {}/{}: {}",
-                    job.id(), job.type(), job.attempt(), job.maxRetries() + 1, error);
+                    job.id(), job.type(), job.attempt(), job.maxAttempts(), error);
         }
 
         try {
