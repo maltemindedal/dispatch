@@ -1,7 +1,7 @@
 # Running multiple instances
 
-The PostgreSQL store lets N application instances share one `jobs` table while each job runs once.
-This guide sets that up locally and tests its failure modes.
+Two application instances can share one PostgreSQL table. This guide demonstrates exclusive
+claims and what happens to unfinished attempts when one process stops.
 
 ## Prerequisites
 
@@ -25,8 +25,8 @@ project lock, and separate processes are closer to a real deployment:
 ./gradlew :dispatch-api:bootJar
 JAR=dispatch-api/build/libs/dispatch-api-0.1.0-SNAPSHOT.jar
 
-java -jar $JAR --spring.profiles.active=postgres --server.port=8080 &
-java -jar $JAR --spring.profiles.active=postgres --server.port=8081 &
+java -jar $JAR --spring.profiles.active=postgres --server.address=127.0.0.1 --server.port=8080 &
+java -jar $JAR --spring.profiles.active=postgres --server.address=127.0.0.1 --server.port=8081 &
 ```
 
 Each instance generates its own worker id at startup (`worker-` plus a random suffix). That id is
@@ -47,21 +47,18 @@ curl -s localhost:8080/stats | jq '{worker: .workerId, claimed: .thisInstance.cl
 curl -s localhost:8081/stats | jq '{worker: .workerId, claimed: .thisInstance.claimed}'
 ```
 
-Both instances claim a share of the work, roughly evenly on an otherwise idle machine, and the
-two `claimed` counts sum to exactly 200 once `queueDepth.COMPLETED` reaches 200, because no job
-ran twice. (That exactly-once property is what `ConcurrentInstancesIntegrationTest` asserts, with
-300 jobs against a containerised PostgreSQL.) There is no coordinator. The claim query's
-`FOR UPDATE SKIP LOCKED` provides the mutual-exclusion mechanism
-([how that works](../architecture/reliability.md#claiming-across-several-instances)).
+With a fresh database and no failures, expect 200 claims in total for 200 completed jobs.
+The split depends on timing. `ConcurrentInstancesIntegrationTest` checks this happy path
+with 300 jobs. [Exclusive claiming](../architecture/reliability.md#claiming-across-several-instances)
+still permits repeated execution after a failure.
 
-Note that `queueDepth` is identical from both instances (it reads the shared table) while
-`thisInstance` differs (those counters are process-local).
+Both instances read `queueDepth` from the shared table. Samples taken at different times can
+differ. The `thisInstance` counters belong to each process and reset on restart.
 
 ## Kill one, two ways
 
-**Gracefully.** `Ctrl-C` (or plain `kill`) one instance mid-run. It logs that it has stopped
-claiming, drains its in-flight jobs within the drain timeout, and exits; the other instance
-carries on. Nothing is lost or re-run.
+**Gracefully.** Send SIGTERM with `kill <pid>`. Look for a clean drain in the log.
+If the deadline passes, the pool interrupts remaining handlers. They may need another attempt.
 
 ```text
 WorkerPool : Worker pool worker-e59ff4c1 shutting down: no longer claiming,
@@ -69,11 +66,11 @@ WorkerPool : Worker pool worker-e59ff4c1 shutting down: no longer claiming,
 WorkerPool : Worker pool worker-e59ff4c1 stopped (clean drain: true)
 ```
 
-**Rudely.** `kill -9` one instance instead. Its in-flight jobs are now orphaned. Their rows stay in
-`RUNNING` holding a lease nobody will release. Once each lease's visibility timeout expires
-(default `5m`; set `dispatch.visibility-timeout` lower, such as `30s`, if you want to watch this
-without waiting), the survivor's maintenance sweeper returns them to `PENDING` and they run again
-on the surviving instance. Watch `leasesReclaimed` tick up in the survivor's `/stats`.
+**Abruptly.** Use `kill -9 <pid>` on one demo process during a burst. Its unfinished claims
+stay `RUNNING` until a sweep finds their leases expired. The default timeout is `5m`.
+For a shorter demo, set `--dispatch.visibility-timeout=30s` on both processes. The survivor
+returns jobs with budget left to `PENDING` and sends exhausted jobs to `DEAD`.
+Watch `leasesReclaimed` and `queueDepth` in the survivor's `/stats`.
 
 ## Pointing at a real database
 
@@ -102,9 +99,7 @@ bootstrap race is handled deliberately
 
 Each instance stamps and judges leases with its own clock: a claim sets
 `locked_until = now + visibility-timeout` using the claimer's time, and whichever instance's
-sweeper runs next compares it with its own. Run NTP (or chrony) on every host. Skew comes out of
-the same margin as your slowest handler's run time: a peer whose clock is 10 seconds ahead sees a
-`5m` lease as `4m50s`, and a claimer whose clock is behind delays crash recovery by the skew. The
-cost is duplicate work, with `leasesReclaimed` and `leasesLost` rising in `/stats`, not corruption:
-handlers must be idempotent anyway, and a result is only recorded by the worker that still holds the
-lease.
+sweeper runs next compares it with its own. Run NTP (or chrony) on every host.
+A sweeper 10 seconds ahead of the claimer can reclaim a five-minute lease after four minutes
+and 50 seconds. A slow sweeper can delay recovery. Handlers must be idempotent even though
+the store rejects a result recorded under a superseded lease.

@@ -12,7 +12,7 @@ and registers it with the engine:
 @Bean
 JobHandlerRegistration generateReport(ReportService reports) {
     return new JobHandlerRegistration("generate-report", context -> {
-        // context.payload() is the raw JSON string, exactly as submitted
+        // HTTP submissions supply the stored JSON string.
         reports.generate(context.payload());
     });
 }
@@ -21,8 +21,9 @@ JobHandlerRegistration generateReport(ReportService reports) {
 That is the complete integration point. Handlers stay plain `JobHandler` lambdas with no Spring in
 them. The registration record keeps the framework out of `dispatch-core`.
 
-Submissions for a type with no registered handler are rejected at the API with `422`, listing the
-types that do exist, rather than being allowed to retry their way to the dead-letter state.
+An unknown type at submission gets `422`. A worker that claims a type it lacks spends an
+attempt and follows normal retry rules. Register new types on all workers before enabling
+submissions. See [ADR 0001](../adr/0001-unknown-job-type-policy.md).
 
 ## The contract
 
@@ -30,30 +31,31 @@ types that do exist, rather than being allowed to retry their way to the dead-le
   with backoff until the retry budget (`maxRetries`, default 3) runs out, then dead-lettered.
 - **Throw `PermanentJobFailureException` to skip retries entirely.** A malformed payload does not
   get better on the fourth attempt; send it straight to `DEAD`.
-- **Be idempotent.** Delivery is at-least-once: a worker can finish your handler and die before
-  recording the result, and the job will run again elsewhere. Design so that running twice is
-  harmless. See [Reliability mechanics](../architecture/reliability.md#delivery-is-at-least-once).
+- **Be idempotent.** A worker can finish an external action and die before recording success.
+  Have the receiver recognize a stable operation ID across retries. A job ID survives manual
+  retry, but a second submission gets a new ID. Use a business key if callers can resubmit.
+  See [delivery and attempts](../architecture/reliability.md#delivery-and-attempts).
 - **Blocking I/O is fine.** Each job runs on its own virtual thread. Blocking calls are cheap and
   expected. Don't reach for reactive wrappers on the handler's account.
-- **Finish inside the visibility timeout** (`5m` by default). A handler that outruns its lease
-  gets its job re-delivered to another worker while it is still running, and its own result is
-  then rejected. If your slowest handler needs longer, raise
-  [`dispatch.visibility-timeout`](../reference/configuration.md).
+- **Allow time to record the outcome.** Set timeouts on downstream calls. Once the visibility
+  timeout passes (`5m` by default), a sweep can reclaim the job even while your handler runs.
+  After reclaim the old attempt cannot record an outcome.
 
 ## What the context gives you
 
 | Method | Meaning |
 | --- | --- |
-| `payload()` | The JSON document from the submission, verbatim, as a `String`. The engine never parses it. Use whatever JSON library your handler prefers, or keep it opaque. |
+| `payload()` | The stored string. HTTP submissions pass through [JSON conversion](../reference/api.md#post-jobs). The engine treats the string as opaque. |
 | `jobId()`, `type()`, `job()` | Identity and, if you need it, the full job snapshot. |
-| `attempt()` | 1-based: `1` on the first run, `2` on the first retry. |
+| `attempt()` | Claim number in this budget, starting at 1. Earlier claims may have missed execution. |
 | `maxRetries()`, `isFinalAttempt()` | The budget, and whether a failure here dead-letters instead of retrying. |
 | `workerId()` | Which instance is running this attempt. |
 | `leaseExpiresAt()`, `leaseExpired(now)` | The visibility deadline. Long-running handlers should check this and bail out rather than plough on past their lease. |
 | `isCancelled()` | Reports whether graceful shutdown has interrupted this thread. Poll it in tight non-blocking loops; blocking calls get the interrupt directly. |
 
-Errors thrown by a handler are recorded on the job (`lastError`, truncated to 2000 characters).
-Write full stack traces to your logs.
+The worker logs the failure and tries to store its description in `lastError` (up to 2000
+characters). Clients can read that field even after a later success. Keep secrets and personal
+data out of exception messages and logs.
 
 ## The bundled simulators
 

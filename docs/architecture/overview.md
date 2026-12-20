@@ -1,6 +1,6 @@
 # Architecture overview
 
-dispatch is three Gradle modules with a strict dependency direction, a small set of long-lived
+dispatch has three runtime modules with a strict dependency direction, a small set of long-lived
 components inside the engine, and separate roles for platform and virtual threads.
 
 ## Modules
@@ -54,10 +54,10 @@ flowchart LR
   jobs, and hands each to its own virtual thread. Results are written back conditionally on still
   holding the lease. That one cycle is also a public operation, `dispatchOnce()`, so a caller can
   drive the pool a batch at a time and be told what it claimed, instead of starting a thread and
-  watching the store. Use one or the other: two claimers on one pool is refused.
+  watching the store. A pool driven by `dispatchOnce()` cannot also run a background dispatcher.
 - **`QueueMaintenance`** sweeps on a timer with two idempotent jobs. It promotes `SCHEDULED`/`FAILED`
-  rows whose time has come, and returns `RUNNING` rows with expired leases to `PENDING`. Every
-  instance runs it against the shared store; overlapping sweeps find less to do.
+  rows whose time has come. On expiry it returns a job to `PENDING` if it has budget left.
+  Otherwise it goes to `DEAD`. Every instance sweeps the shared store.
 - **`JobStore`** owns every rule about jobs in storage: which rows are claimable and in what order
   (`JobSelection`), when a cancel or a manual retry is refused, and the check that a worker still
   holds its lease. It is one class, not an interface. Those rules have one home so two adapters
@@ -65,7 +65,7 @@ flowchart LR
 - **`JobRows`** is the persistence seam underneath, and it decides nothing. It holds these rows
   exclusively and writes them back. `InMemoryJobRows` uses a lock over a map, `JdbcJobRows` uses
   a transaction and `FOR UPDATE`. Both are held to the same contract test suite
-  (`JobStoreContract`) through `JobStore`, so the shared tests verify that the adapters can be swapped.
+  (`JobStoreContract`) through `JobStore`. See [store differences](limitations.md#store-differences).
 - **`PayloadCodec`** converts between the JSON the API speaks and the opaque string the engine
   stores. The engine never looks inside payloads. That keeps `dispatch-core` free of a JSON
   dependency and lets handlers pick their own format.
@@ -81,11 +81,9 @@ and it spends its life blocked in a database call. None of the reasons to prefer
 thread apply. Using one everywhere merely because they exist is how you end up not knowing what
 they're for.
 
-A claim-capacity gate sized to `concurrency`, with one permit per job in flight reserved before
-each claim and conserved across every dispatch path, gates claiming, so the engine never claims
-work it has no room to run. This matters more than it looks: a claimed job is invisible to every other instance
-until its lease expires, so a greedy instance parks work it can't start while its idle peers
-starve.
+The dispatcher reserves a permit for each job before claiming. The pool returns spare permits
+immediately and releases the rest as work finishes. This bounds claims by available capacity.
+A worker that claims too much would leave its peers idle until reclaim.
 
 ## The Spring edge
 

@@ -4,18 +4,20 @@ A job queue built from scratch on `java.util.concurrent` and PostgreSQL row lock
 RabbitMQ, Kafka, Redis, or queue library. Workers run on Java 21 virtual threads. Spring Boot
 appears only at the HTTP edge; the engine itself is plain Java that runs in a `main` method.
 
-The point is to understand how a job is claimed exactly once by one of several processes, what a
+The point is to understand how several processes claim work exclusively, what a
 visibility timeout does, why retry backoff needs jitter, and what "graceful shutdown" means for
 work that is already in flight.
 
 ## Quick start
 
-Needs a JDK. Gradle downloads a Java 21 toolchain automatically if you don't have one. The
-PostgreSQL profile and integration tests also need Docker.
+Use JDK 21. The PostgreSQL profile and integration tests also need Docker.
+The API has no authentication and listens on all interfaces by default. These examples bind it
+to loopback. Use synthetic data. See [engineering readiness](docs/architecture/readiness.md)
+before sharing a queue or connecting real services.
 
 ```bash
 # In-memory H2, no Docker needed. Serves on http://localhost:8080
-./gradlew :dispatch-api:bootRun
+./gradlew :dispatch-api:bootRun --args='--server.address=127.0.0.1'
 
 # Everything: unit tests, both store implementations, Testcontainers integration tests
 ./gradlew build
@@ -41,14 +43,15 @@ curl -s localhost:8080/stats | jq
 Seeing `FAILED` on a fresh job is expected. The job is waiting out a retry backoff. Set
 `dispatch.demo-handlers: false` to drop the simulators in a real deployment.
 
-The API has no authentication and listens on all interfaces. Keep it on a trusted network or behind
-a reverse proxy that authenticates (see [known limitations](docs/architecture/limitations.md)).
+A claim spends an attempt before a handler starts. A crash can cost the last attempt.
+A crash after an external action can cause that action to run twice. See
+[delivery and retries](docs/architecture/reliability.md#delivery-and-attempts).
 
 With PostgreSQL:
 
 ```bash
 docker compose up -d
-./gradlew :dispatch-api:bootRun --args='--spring.profiles.active=postgres'
+./gradlew :dispatch-api:bootRun --args='--spring.profiles.active=postgres --server.address=127.0.0.1'
 ```
 
 The application creates its own schema at startup, so there is no migration step.

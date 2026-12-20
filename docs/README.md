@@ -29,8 +29,9 @@ document has a bug. Please report it.
 | --- | --- | --- |
 | [Overview](architecture/overview.md) | Module layout, dependency rule, threading model, component data flow. | Anyone reading the code. |
 | [Job lifecycle](architecture/job-lifecycle.md) | The six-state machine, every legal transition, and the reasoning behind the state set. | Anyone reasoning about job behaviour. |
-| [Reliability mechanics](architecture/reliability.md) | `FOR UPDATE SKIP LOCKED` claiming, visibility leases, at-least-once delivery, backoff with jitter, graceful shutdown, the schema-creation race. | Anyone who wants the guarantees precisely. |
-| [Known limitations](architecture/limitations.md) | What the queue deliberately does not do, roughly in the order it should be fixed. | Anyone considering extending it. |
+| [Reliability mechanics](architecture/reliability.md) | `FOR UPDATE SKIP LOCKED` claiming, visibility leases, claim budgets, backoff with jitter, graceful shutdown, the schema-creation race. | Anyone who wants the guarantees precisely. |
+| [Known limitations](architecture/limitations.md) | Operational limits and differences between stores. | Anyone considering extending it. |
+| [Engineering readiness](architecture/readiness.md) | Assessment, proposed work and acceptance checks for shared use. | Maintainers and contributors. |
 
 ## Contributing
 
