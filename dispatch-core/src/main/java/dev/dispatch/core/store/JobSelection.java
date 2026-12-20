@@ -27,12 +27,14 @@ import java.util.Set;
  * @param name     what this selection is called, for logs and error messages
  * @param states   the states a row must be in; never empty
  * @param dueBy    the timestamp field that must be at or before {@code now}
+ * @param needsPayload whether the caller needs the payload in the selected rows
  * @param ordering the sort, most significant first; must end in a total tiebreak
  */
 public record JobSelection(
         String name,
         Set<JobState> states,
         JobField dueBy,
+        boolean needsPayload,
         List<Order> ordering) {
 
     /**
@@ -41,10 +43,8 @@ public record JobSelection(
      *
      * <p>The trailing {@link JobField#ID} makes the order <em>total</em>: without it, jobs identical
      * on priority, schedule and creation time come back in whatever order storage felt like, so a
-     * capped claim could return a different subset every call and starve one of them. It does not
-     * make the order identical everywhere. Java compares UUIDs as signed longs and PostgreSQL
-     * compares them as unsigned bytes, so tied jobs may come back in a different sequence per
-     * adapter. Each adapter is self-consistent, which is the property a batch cap actually needs.
+     * capped claim could return a different subset every call and starve one of them. All stores
+     * compare UUIDs as unsigned bytes.
      */
     private static final List<Order> CLAIM_ORDER = List.of(
             Order.descending(JobField.PRIORITY),
@@ -54,14 +54,14 @@ public record JobSelection(
 
     /** Ready to run right now: PENDING and no longer held back by {@code scheduledAt}. */
     public static final JobSelection CLAIMABLE = new JobSelection(
-            "claimable", EnumSet.of(JobState.PENDING), JobField.SCHEDULED_AT, CLAIM_ORDER);
+            "claimable", EnumSet.of(JobState.PENDING), JobField.SCHEDULED_AT, true, CLAIM_ORDER);
 
     /**
      * Delayed or backing off, and the wait is over. Promoting these to PENDING is what makes
      * scheduled jobs run and retry backoff expire.
      */
     public static final JobSelection DUE = new JobSelection(
-            "due", EnumSet.of(JobState.SCHEDULED, JobState.FAILED), JobField.SCHEDULED_AT,
+            "due", EnumSet.of(JobState.SCHEDULED, JobState.FAILED), JobField.SCHEDULED_AT, false,
             CLAIM_ORDER);
 
     /**
@@ -69,7 +69,7 @@ public record JobSelection(
      * always takes the longest-abandoned jobs first, rather than an arbitrary subset.
      */
     public static final JobSelection EXPIRED_LEASE = new JobSelection(
-            "expired lease", EnumSet.of(JobState.RUNNING), JobField.LOCKED_UNTIL,
+            "expired lease", EnumSet.of(JobState.RUNNING), JobField.LOCKED_UNTIL, false,
             List.of(Order.ascending(JobField.LOCKED_UNTIL), Order.ascending(JobField.ID)));
 
     /**

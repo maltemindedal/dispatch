@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
@@ -73,6 +74,9 @@ public interface JobRows extends AutoCloseable {
          * rows its peers are taking. A caller therefore gets "up to {@code limit} rows that were
          * free", never a guarantee it saw every matching row.
          *
+         * <p>If the selection does not need payloads, the adapter may omit them. These snapshots
+         * stay inside maintenance. Writing one must preserve the stored payload.
+         *
          * @return the matching rows in {@code selection}'s order, possibly empty, never null
          */
         List<Job> matching(JobSelection selection, Instant now, int limit);
@@ -83,8 +87,8 @@ public interface JobRows extends AutoCloseable {
         /** Removes one row. */
         void delete(UUID id);
 
-        /** Reads without taking anything exclusively; ordered by {@link JobSelection#LISTING_ORDER}. */
-        List<Job> list(JobFilter filter);
+        /** Visits rows in listing order without taking them exclusively. Stop if the visitor throws. */
+        void list(JobFilter filter, Consumer<Job> visitor);
 
         /** Reads one row without taking it exclusively. */
         Optional<Job> read(UUID id);

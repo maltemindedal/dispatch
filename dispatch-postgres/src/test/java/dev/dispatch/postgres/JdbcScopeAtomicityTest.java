@@ -5,12 +5,15 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 
 import dev.dispatch.core.job.Job;
 import dev.dispatch.core.job.JobSubmission;
+import dev.dispatch.core.store.JobSelection;
+import dev.dispatch.core.store.JobStore;
 import dev.dispatch.core.store.JobStoreException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -39,6 +42,36 @@ abstract class JdbcScopeAtomicityTest {
     private boolean visible(JdbcJobRows rows, Job job) {
         Optional<Job> found = rows.inExclusiveScope(scope -> scope.read(job.id()));
         return found.isPresent();
+    }
+
+    @Test
+    @DisplayName("maintenance holds rows without fetching payloads and leaves the full payload for claims")
+    void maintenanceSkipsPayloads() {
+        JdbcJobRows rows = new JdbcJobRows(dataSource());
+        JobStore store = JobStore.over(rows);
+        store.deleteAll();
+        Instant now = Instant.EPOCH;
+        String payload = "x".repeat(1024 * 1024);
+        Job job = store.insert(JobSubmission.delayed("test", payload, Duration.ofSeconds(1), now), now);
+        Instant due = now.plusSeconds(1);
+        rows.inExclusiveScope(scope -> {
+            Job held = scope.matching(JobSelection.DUE, due, 1).getFirst();
+            assertThat(held.id()).isEqualTo(job.id());
+            assertThat(held.payload() == null).as("promotion omitted the payload").isTrue();
+            return null;
+        });
+        store.promoteDueJobs(due, 1);
+        Job running = store.claim("worker", 1, Duration.ofSeconds(1), due).getFirst();
+        assertThat(running.payload()).isEqualTo(payload);
+        Instant expiry = running.lockedUntil();
+        rows.inExclusiveScope(scope -> {
+            Job held = scope.matching(JobSelection.EXPIRED_LEASE, expiry, 1).getFirst();
+            assertThat(held.lease()).isEqualTo(running.lease());
+            assertThat(held.payload() == null).as("reclaim omitted the payload").isTrue();
+            return null;
+        });
+        store.reclaimExpiredLeases(expiry, 1);
+        assertThat(store.find(job.id()).orElseThrow().payload()).isEqualTo(payload);
     }
 
     @Test
