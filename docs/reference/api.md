@@ -34,6 +34,10 @@ Each accepted `POST /jobs` creates a new ID. If the response is lost, sending th
 can create a second job. A `201` confirms submission. See
 [delivery and attempts](../architecture/reliability.md#delivery-and-attempts) for execution.
 
+The bundled `send-email` handler checks for a nonblank string at `payload.to` when it runs.
+A missing or invalid recipient still gets `201` on a valid submission. The handler then
+reports a permanent failure. See the [demo handlers](../guides/writing-a-handler.md#the-bundled-simulators).
+
 **Request body**
 
 Send one JSON object. Names must be unique within each object, including objects inside

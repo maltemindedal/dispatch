@@ -36,12 +36,15 @@ submissions. See [ADR 0001](../adr/0001-unknown-job-type-policy.md).
   with backoff until the retry budget (`maxRetries`, default 3) runs out, then dead-lettered.
 - **Throw `PermanentJobFailureException` to skip retries entirely.** A malformed payload does not
   get better on the fourth attempt; send it straight to `DEAD`.
+- **Count claims separately from handler calls.** A claim spends an attempt. A crash on
+  the final claim can leave a dead letter even if the handler never ran.
 - **Be idempotent.** A worker can finish an external action and die before recording success.
   Have the receiver recognize a stable operation ID across retries. A job ID survives manual
   retry, but a second submission gets a new ID. Use a business key if callers can resubmit.
   See [delivery and attempts](../architecture/reliability.md#delivery-and-attempts).
-- **Blocking I/O is fine.** Each job runs on its own virtual thread. Blocking calls are cheap and
-  expected. Don't reach for reactive wrappers on the handler's account.
+- **Allow for CPU cost.** Each job runs on a virtual thread. Most blocking I/O frees the
+  carrier for other work. CPU-intensive handlers still share the available cores.
+  See [threading and pinning](../architecture/overview.md#the-threading-model).
 - **Allow time to record the outcome.** Set timeouts on downstream calls. Once the visibility
   timeout passes (`5m` by default), a sweep can reclaim the job even while your handler runs.
   After reclaim the old attempt cannot record an outcome.
@@ -69,11 +72,12 @@ of exception messages and logs.
 
 ## The bundled simulators
 
-Two demo handlers ship in `dispatch-core` and register themselves by default:
+Spring registers two simulators from `dispatch-core` by default.
 
-- **`send-email`** fails ~30% of attempts with a simulated transient error, and fails
-  *permanently* if the payload has no `"to"` field. This is the transient-versus-fatal distinction the
-  retry machinery exists to draw.
+- **`send-email`** requires a nonblank string in the top-level `to` field. The API supplies
+  the JSON check to the simulator. A nested `to` or `{"subject":"to"}` fails permanently.
+  The demo does not validate address syntax or send mail. With a recipient, it simulates
+  a transient failure on about 30% of attempts.
 - **`resize-image`** takes a variable amount of time, useful for watching in-flight counts and
   drain behaviour.
 

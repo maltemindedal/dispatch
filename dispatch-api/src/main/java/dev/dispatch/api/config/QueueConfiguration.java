@@ -1,5 +1,6 @@
 package dev.dispatch.api.config;
 
+import dev.dispatch.api.web.PayloadCodec;
 import dev.dispatch.core.demo.ResizeImageJobHandler;
 import dev.dispatch.core.demo.SendEmailJobHandler;
 import dev.dispatch.core.engine.JobQueue;
@@ -110,8 +111,8 @@ public class QueueConfiguration {
      * <p>{@code destroyMethod = "close"} is what satisfies the graceful-shutdown requirement: on
      * SIGTERM Spring stops accepting HTTP requests (see {@code server.shutdown: graceful}), then
      * destroys this bean, which stops claiming and drains in-flight jobs within the configured
-     * deadline. Anything still running past that deadline is interrupted and lands back on the
-     * queue for another instance. Closing a queue that never started is a no-op.
+     * deadline. After that, the queue requests interruption. A handler can still finish,
+     * fail or leave its lease for a sweep. A retry requires remaining budget.
      */
     @Bean(destroyMethod = "close")
     JobQueue jobQueue(
@@ -147,8 +148,11 @@ public class QueueConfiguration {
     @Bean
     @ConditionalOnProperty(name = "dispatch.demo-handlers", havingValue = "true",
             matchIfMissing = true)
-    JobHandlerRegistration sendEmailHandler() {
-        return new JobHandlerRegistration(SendEmailJobHandler.TYPE, new SendEmailJobHandler());
+    JobHandlerRegistration sendEmailHandler(PayloadCodec codec) {
+        return new JobHandlerRegistration(SendEmailJobHandler.TYPE, new SendEmailJobHandler(payload -> {
+            var recipient = codec.fromStoredPayload(payload).path("to");
+            return recipient.isString() && !recipient.asString().isBlank();
+        }));
     }
 
     @Bean

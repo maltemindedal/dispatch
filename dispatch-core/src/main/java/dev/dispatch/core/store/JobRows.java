@@ -11,7 +11,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
- * Exclusive access to job rows. This is the storage seam, and nothing more.
+ * Storage operations for reading and updating job rows.
  *
  * <p>This is deliberately dumber than the {@link JobStore} above it. An adapter here answers
  * "hold these rows exclusively" and "write these rows back"; it decides nothing. Which rows are
@@ -24,10 +24,12 @@ import java.util.function.Function;
  *
  * <h2>What an implementation must guarantee</h2>
  * <ol>
- *   <li><b>Exclusive scopes.</b> Work passed to {@link #inExclusiveScope} runs as one atomic unit
- *       against concurrent callers, across every thread <em>and every process</em> sharing the
- *       storage. Everything the scope read stays as it was read until the work returns. This is the
- *       one rule the whole design rests on.</li>
+ *   <li><b>Exclusive updates.</b> A scope holds the rows returned by {@link Scope#byId}
+ *       and {@link Scope#matching} against competing writes until it ends, even across
+ *       processes sharing a database. Use these methods when a decision leads to a write.</li>
+ *   <li><b>Observations.</b> {@link Scope#read}, {@link Scope#list} and
+ *       {@link Scope#countsByState} do not promise a stable view across calls. Another
+ *       transaction may commit a change between two reads in the same scope.</li>
  *   <li><b>All or nothing.</b> If the work throws, nothing it wrote is visible.</li>
  *   <li><b>One failure vocabulary.</b> Storage failures, such as a lost connection or broken
  *       schema, become {@link JobStoreException} values, whatever the underlying technology.</li>
@@ -36,7 +38,7 @@ import java.util.function.Function;
 public interface JobRows extends AutoCloseable {
 
     /**
-     * Runs {@code work} with exclusive access to the rows it touches, and returns its result.
+     * Runs {@code work} as one unit. Only rows taken for update are guaranteed exclusive access.
      *
      * <p>Implementations acquire what they need, such as a lock or transaction, before the work runs
      * and release it after, committing on a normal return and discarding on a throw.
@@ -73,10 +75,9 @@ public interface JobRows extends AutoCloseable {
          * Takes up to {@code limit} rows belonging to {@code selection} at {@code now}, in the
          * selection's order.
          *
-         * <p><b>Skips</b> rows another caller already holds rather than waiting for them. That is
-         * what lets N instances claim from one queue without a coordinator, each walking past the
-         * rows its peers are taking. A caller therefore gets "up to {@code limit} rows that were
-         * free", never a guarantee it saw every matching row.
+         * <p>PostgreSQL skips rows held by another writer. H2 may return an empty batch
+         * under contention. The in-memory adapter serializes whole scopes. Callers must
+         * allow fewer rows than requested, even when more jobs match.
          *
          * <p>If the selection does not need payloads, the adapter may omit them. These snapshots
          * stay inside maintenance. Writing one must preserve the stored payload.

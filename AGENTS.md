@@ -236,14 +236,14 @@ docker run --rm -v "$PWD:/work" -w /work \
 
   | Invariant | Guarded by |
   | --- | --- |
-  | `JobRows.inExclusiveScope` is atomic across threads and processes; the JDBC scope rolls back on any `Throwable`, `Error` included | `JdbcScopeAtomicityTest` subclasses |
+  | `JobRows.inExclusiveScope` holds rows taken by `byId` and `matching` for update. Never base a write on `read`, `list` or `countsByState`. JDBC rolls back on any throw from the work, including `Error` | `JdbcScopeAtomicityTest` subclasses |
   | Outcome writes are fenced by the lease id, worker and attempt: `complete`, `fail` and `deadLetter` take the `Lease` on the claimed snapshot (`job.lease()`), so there is no unfenced form. Every lease gets a fresh id, since a manual retry resets the attempt | `StaleAttemptOutcomeTest`, `ManualRetryStaleOutcomeTest` |
-  | Claim permits are conserved: reserve before claiming, return unused ones at once and owed ones in `finally`; claim only what there is room to run, since a claimed job is invisible to peers until its lease expires. Shutdown wakes manual callers waiting for capacity. Only jobs the executor accepted appear in `dispatched()` | `ClaimCapacityTest`, `WorkerPoolShutdownTest` |
+  | Claim permits are conserved: reserve before claiming, return unused ones at once and owed ones in `finally`; claim only what there is room to run, since peers cannot claim a RUNNING job. Shutdown wakes manual callers waiting for capacity. Only jobs the executor accepted appear in `dispatched()` | `ClaimCapacityTest`, `WorkerPoolShutdownTest` |
   | The interrupt flag is cleared while an outcome is recorded, since JDBC on an interrupted thread fails | `InterruptedOutcomeTest` |
   | The dispatcher and sweeper survive any `Throwable` from the store and back off one interval of their own. `BackgroundLoop` is the one home of that catch, the backoff and the stop, so a new background thread runs on it instead of its own loop or a `ScheduledExecutorService`, which drops a task that throws. The first sweep waits one maintenance interval and `QueueMaintenance.close()` does not wait for the sweeper | `BackgroundLoopTest`, `BackgroundErrorResilienceTest`, `QueueMaintenanceTest`, `SweeperTimingTest` |
   | `WorkerPool` has one lifecycle fact, `state`. It moves only under the pool's `lifecycle` lock, in the same step as the executor and dispatcher it implies, so a `shutdown()` that lands inside `start()` or the first `dispatchOnce()` stops what they built. Ask `state` instead of adding a flag beside it | `WorkerPoolLifecycleRaceTest` |
   | `JobQueue` starts the pool before the sweeper; Spring starts the queue on `ApplicationReadyEvent` | `JobQueueLifecycleRaceTest`, `QueueStartupTest` |
-  | `Scope.matching` skips locked rows; `Scope.byId` waits for them, so an operator action answers about the real state | `ConcurrentInstancesIntegrationTest.claimSkipsWhileCancelWaits` |
+  | On PostgreSQL, `Scope.matching` skips locked rows and `Scope.byId` waits for them, so an operator action answers about the real state | `ConcurrentInstancesIntegrationTest.claimSkipsWhileCancelWaits` |
 
 ## Agent skills
 
@@ -271,8 +271,8 @@ When a doc and the code disagree, the code wins and the doc has the bug (`docs/R
 - Before reconciling submit refusing an unknown job type with execution retrying one:
   `docs/adr/0001-unknown-job-type-policy.md`. Write a new ADR in `docs/adr/` only for a choice a
   reviewer would find surprising.
-- Before adding a job type: `docs/guides/writing-a-handler.md` (delivery is at-least-once, so
-  handlers are idempotent).
+- Before adding a job type: `docs/guides/writing-a-handler.md`. A claim spends an attempt before
+  execution. A handler can run zero or more times, so make external effects idempotent.
 - Before treating missing auth or a duplicate run as a bug: the Scope section of `SECURITY.md`.
 - To reproduce multi-instance claiming or crash recovery by hand:
   `docs/guides/running-multiple-instances.md`.

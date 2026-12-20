@@ -29,10 +29,10 @@ import org.slf4j.LoggerFactory;
  * returns the job's permit once {@code run} returns.
  *
  * <h2>Delivery semantics</h2>
- * At-least-once. A worker can finish a job and die before recording the result; the visibility
- * timeout then hands that job to someone else. Handlers must be idempotent. Recording a result is
- * always conditional on still holding the lease, so a worker that stalled past its timeout cannot
- * overwrite whoever took the job over. It counts a lost lease and moves on.
+ * A claim spends an attempt before the handler starts. If the worker crashes on its last
+ * claim, a sweep can dead-letter the job without a handler call. If the worker crashes after
+ * an external action, a retry can repeat it. Handlers must be idempotent. Only the current
+ * lease can record an outcome.
  */
 final class AttemptRunner {
 
@@ -65,7 +65,7 @@ final class AttemptRunner {
 
     /**
      * Runs the handler for {@code job}, a snapshot a claim returned, and records the outcome under
-     * its lease. If the store fails while recording, the job stays RUNNING until its lease expires.
+     * its lease. If the write fails before commit, a later sweep can reclaim the expired lease.
      * A RuntimeException from the store is logged. An Error is not caught here: it ends this
      * thread once the interrupt flag and the metrics are put right.
      */
@@ -138,8 +138,8 @@ final class AttemptRunner {
                         job.id(), job.attempt(), config.visibilityTimeout());
             }
         } catch (RuntimeException e) {
-            // The work happened; we just could not say so. The lease expires and the job is
-            // retried. That is why handlers have to be idempotent.
+            // The work happened. If the write never committed, reclaim can lead to another
+            // attempt while budget remains. A lost commit response also looks like a failure.
             log.error("Job {} succeeded but the result could not be recorded", job.id(), e);
         }
     }

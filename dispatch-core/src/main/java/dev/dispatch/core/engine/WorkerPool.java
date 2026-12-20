@@ -23,22 +23,18 @@ import org.slf4j.LoggerFactory;
  * <h2>Shape</h2>
  * One <em>dispatcher</em> thread loops: reserve capacity, claim that many jobs, hand each to the
  * executor. Each job then runs on its own virtual thread, where an {@link AttemptRunner} runs its
- * handler and records the outcome under the job's lease. Delivery is at-least-once, as
- * {@link AttemptRunner} explains.
+ * handler and tries to record the outcome under the job's lease. A claim spends an attempt
+ * even if shutdown or a crash prevents the handler from starting. After a sweep reclaims an
+ * expired lease, another attempt can overlap a slow handler if the job has retries left.
  *
- * <p>The split is deliberate. The dispatcher is a single long-lived platform thread. There is
- * exactly one, it lives for the life of the process, and it spends its time blocked in a database
- * call, which is precisely the workload a platform thread is still right for. Handlers are the
- * opposite: many, short-lived, and mostly waiting on I/O, which is exactly what virtual threads
- * are for. Ten thousand concurrent handlers cost ten thousand cheap stacks instead of ten thousand
- * OS threads.
+ * <p>The dispatcher is a platform thread that waits for work or capacity between claims.
+ * Each dispatched job gets a virtual thread so handlers can wait for I/O concurrently.
  *
  * <h2>Backpressure</h2>
  * A {@link ClaimCapacity} sized to {@code concurrency} gates everything. The dispatcher reserves
  * a claim budget before it claims. It blocks when the pool is saturated and caps the budget at the
- * batch size, and hands unused permits straight back. So the engine never claims work it has no
- * room to run, which matters: a claimed job is invisible to every other instance until its lease
- * expires, and claiming greedily would park work on a busy node while idle nodes starve.
+ * batch size, and hands unused permits straight back. Other workers cannot claim a RUNNING
+ * job, so taking extra jobs would leave them idle until a sweep could reclaim the work.
  */
 public final class WorkerPool implements AutoCloseable {
 
@@ -269,8 +265,8 @@ public final class WorkerPool implements AutoCloseable {
         }
 
         /**
-         * Waits for every job <em>this</em> cycle dispatched to finish. The handler has returned and
-         * outcome recorded.
+         * Waits for this cycle's workers to finish trying to record their outcomes. Read the
+         * stored job to check for success. A lease can be lost or an outcome write can fail.
          *
          * @return true if they all finished within {@code timeout}
          */
@@ -285,9 +281,9 @@ public final class WorkerPool implements AutoCloseable {
      * Graceful shutdown in three beats: stop claiming, let in-flight jobs finish, then interrupt
      * whatever is still running when the deadline passes.
      *
-     * <p>Jobs interrupted at the deadline are not lost. They fail their attempt and go back on
-     * the queue under the normal retry rules, and anything that never got that far is recovered by
-     * its visibility lease.
+     * <p>Interruption is cooperative. A handler that throws {@link InterruptedException}
+     * follows the normal failure path. A sweep can reclaim an expired lease when no outcome
+     * was recorded. On the last attempt either path leads to a dead letter.
      *
      * @param drainDeadline how long to wait for in-flight jobs before interrupting them
      * @return true if everything drained within the deadline

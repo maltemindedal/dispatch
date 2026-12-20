@@ -31,12 +31,12 @@ public final class JobContext {
         return job.type();
     }
 
-    /** Raw JSON exactly as submitted. The engine deliberately never parses it. */
+    /** Stored payload text, possibly null. The HTTP API serializes JSON before submission. */
     public String payload() {
         return job.payload();
     }
 
-    /** 1-based: 1 on the first run, 2 on the first retry, and so on. */
+    /** Claim number in this retry budget, starting at 1. Earlier claims may have missed execution. */
     public int attempt() {
         return job.attempt();
     }

@@ -41,8 +41,8 @@ public final class ResizeImageJobHandler implements JobHandler {
         long millis = duration.randomMillis();
         log.debug("Resizing image for job {} (simulated {}ms)", context.jobId(), millis);
 
-        // Sleep rather than burn CPU: a real resize would be CPU-bound and would pin its carrier
-        // thread, which is the one workload virtual threads do not help with.
+        // Sleep simulates waiting and lets other work use the carrier. An actual resize would
+        // spend CPU time on the carrier. More virtual threads cannot add CPU capacity.
         Thread.sleep(millis);
 
         if (context.leaseExpired(clock.instant())) {

@@ -4,14 +4,22 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.dispatch.api.config.QueueProperties.Retry;
 import dev.dispatch.api.config.QueueProperties.StoreType;
+import dev.dispatch.api.web.PayloadCodec;
+import dev.dispatch.core.engine.JobQueue;
 import dev.dispatch.core.engine.QueueConfig;
+import dev.dispatch.core.handler.InMemoryJobHandlerRegistry;
+import dev.dispatch.core.job.Job;
+import dev.dispatch.core.job.JobState;
 import dev.dispatch.core.retry.ExponentialBackoffRetryPolicy;
 import dev.dispatch.core.store.JobStore;
 import java.time.Duration;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.ObjectProvider;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * The property-to-engine hand-over, tested without booting a Spring context: what lands in
@@ -22,6 +30,38 @@ import org.springframework.beans.factory.ObjectProvider;
 class QueueConfigurationTest {
 
     private final QueueConfiguration configuration = new QueueConfiguration();
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"subject\":\"to\"}", "{\"nested\":{\"to\":\"a@b.c\"}}",
+            "{\"to\":null}", "{\"to\":42}", "{\"to\":\"  \"}", "[\"to\"]"})
+    @DisplayName("the email demo requires a nonblank top-level recipient before simulating delivery")
+    void invalidRecipientIsPermanent(String payload) throws Exception {
+        Job job = runEmail(payload);
+        assertThat(job.state()).isEqualTo(JobState.DEAD);
+        assertThat(job.attempt()).isOne();
+        assertThat(job.lastError()).isEqualTo("PermanentJobFailureException: Missing email recipient");
+    }
+
+    @Test
+    @DisplayName("a top-level recipient reaches the simulator even when the subject is to")
+    void validRecipientReachesSimulator() throws Exception {
+        Job job = runEmail("{\"subject\":\"to\",\"to\":\"a@b.c\"}");
+        // The demo can simulate a transient SMTP error even with a valid recipient.
+        assertThat(job.state()).isIn(JobState.COMPLETED, JobState.FAILED);
+        if (job.state() == JobState.FAILED) {
+            assertThat(job.lastError()).contains("simulated transient failure");
+        }
+    }
+
+    private Job runEmail(String payload) throws Exception {
+        var email = configuration.sendEmailHandler(new PayloadCodec(new ObjectMapper()));
+        var registry = new InMemoryJobHandlerRegistry().register(email.type(), email.handler());
+        try (JobQueue queue = JobQueue.builder().store(JobStore.inMemory()).registry(registry).build()) {
+            Job submitted = queue.submit("send-email", payload);
+            assertThat(queue.dispatchOnce().awaitCompletion(Duration.ofSeconds(5))).isTrue();
+            return queue.find(submitted.id()).orElseThrow();
+        }
+    }
 
     @Test
     @DisplayName("set properties reach the engine config")

@@ -19,10 +19,10 @@ import java.util.UUID;
  *
  * @param id          stable identity, assigned at submission
  * @param type        routing key into the {@link dev.dispatch.core.handler.JobHandlerRegistry}
- * @param payload     opaque JSON document handed to the handler; the engine never parses it
+ * @param payload     opaque text handed to the handler, possibly null
  * @param priority    higher runs first; ties broken by {@code scheduledAt} then {@code createdAt}
  * @param maxRetries  retries allowed <em>beyond</em> the first attempt (so 2 => up to 3 attempts)
- * @param attempt     attempts started so far; incremented at claim time, 0 before the first claim
+ * @param attempt     claims in this budget, including any that never reached a handler
  * @param state       current lifecycle state
  * @param scheduledAt earliest instant this job may be claimed; also carries the retry backoff
  * @param createdAt   submission time

@@ -77,7 +77,8 @@ The fields are documented in the [API reference](reference/api.md#get-stats).
 
 ## 4. See a job dead-letter
 
-Submit a payload the simulator treats as permanently broken, with no `"to"` field:
+The email simulator expects a nonblank string in the top-level `to` field. The queue
+accepts the submission first. Watch what happens when the handler finds no recipient.
 
 ```bash
 curl -s -X POST localhost:8080/jobs -H 'Content-Type: application/json' \
