@@ -21,12 +21,8 @@ import org.junit.jupiter.api.Test;
 /**
  * The JDBC adapter's exclusive scope is all or nothing, and reports the failure that matters.
  *
- * <p>{@code JobRows} promises that if the work throws, nothing it wrote is visible. The scope
- * used to roll back only for a {@link RuntimeException}; an {@link Error} left the transaction
- * open, and restoring auto-commit in the {@code finally} block then <em>committed</em> it, since
- * switching auto-commit on inside a transaction commits it (the JDBC contract). The block also let
- * a failure while restoring auto-commit, or a failing rollback, replace the failure that caused
- * them.
+ * <p>Changing auto-commit inside a transaction commits it. Check visibility as well as the
+ * exception chain, including when a second failure prevents rollback.
  *
  * <p>Run against every database the adapter supports; the in-memory adapter is documented as not
  * rolling back and is not part of this.
@@ -95,7 +91,8 @@ abstract class JdbcScopeAtomicityTest {
     @Test
     @DisplayName("a failing rollback does not replace the exception that made it necessary")
     void failedRollbackKeepsTheOriginalFailure() {
-        JdbcJobRows rows = new JdbcJobRows(connectionsThatFail("rollback"));
+        JdbcJobRows rows = new JdbcJobRows(
+                connectionsThatFail("rollback", "abort", "setAutoCommit(true)"));
 
         Throwable thrown = catchThrowable(() -> rows.inExclusiveScope(scope -> {
             scope.insert(newJob());
@@ -104,12 +101,43 @@ abstract class JdbcScopeAtomicityTest {
 
         assertThat(thrown).isInstanceOf(IllegalStateException.class).hasMessage("boom");
         assertThat(thrown.getSuppressed()).extracting(Throwable::getMessage)
-                .containsExactly("rollback failed");
+                .containsExactly("rollback failed", "abort failed");
+    }
+
+    @Test
+    @DisplayName("a failed rollback leaves no committed row and the pool can still serve writes")
+    void failedRollbackDoesNotCommit() throws SQLException {
+        JdbcJobRows rows = new JdbcJobRows(connectionsThatFail("rollback"));
+        Job job = newJob();
+        try (Connection reader = dataSource().getConnection();
+                var statement = reader.prepareStatement("SELECT id FROM jobs WHERE id = ?")) {
+            Throwable thrown = catchThrowable(() -> rows.inExclusiveScope(scope -> {
+                scope.insert(job);
+                throw new IllegalStateException("boom");
+            }));
+
+            assertThat(thrown).isInstanceOf(IllegalStateException.class).hasMessage("boom");
+            // Some pools also report the aborted connection on close.
+            assertThat(thrown.getSuppressed()).extracting(Throwable::getMessage)
+                    .startsWith("rollback failed");
+            statement.setObject(1, job.id());
+            try (var result = statement.executeQuery()) {
+                assertThat(result.next()).as("failed insert visible to another connection").isFalse();
+            }
+
+            JdbcJobRows healthy = new JdbcJobRows(dataSource());
+            healthy.inExclusiveScope(scope -> {
+                scope.insert(job);
+                return null;
+            });
+            assertThat(visible(healthy, job)).isTrue();
+        }
     }
 
     /**
      * Data source whose connections throw a {@link SQLException} from the named calls
-     * ({@code "commit"}, {@code "rollback"}, {@code "setAutoCommit(true)"}) and otherwise behave.
+     * ({@code "commit"}, {@code "rollback"}, {@code "abort"} or {@code "setAutoCommit(true)"})
+     * and otherwise behave.
      * The message is the call's name plus " failed".
      */
     private DataSource connectionsThatFail(String... failingCalls) {

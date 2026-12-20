@@ -105,43 +105,45 @@ public final class JdbcJobRows implements JobRows {
      * Explicit transactions are not optional here: {@code FOR UPDATE} row locks live and die with
      * the transaction, so autocommit would release every lock the instant the select returned.
      *
-     * <p>"Any failure" includes an {@link Error}. Restoring auto-commit at the end matters here:
-     * switching it on inside an open transaction commits that transaction, so a scope left
-     * unrolled-back by an {@code Error} would have its partial work committed. A failure while
-     * rolling back or while restoring auto-commit is attached to the failure that caused it as a
-     * suppressed exception, never allowed to replace it.
+     * <p>Changing auto-commit commits an open transaction. Restore it only after a successful
+     * commit or rollback. If rollback fails, abort the connection and let the pool close it.
      */
     @Override
     public <R> R inExclusiveScope(Function<Scope, R> work) {
         try (Connection connection = dataSource.getConnection()) {
             boolean previousAutoCommit = connection.getAutoCommit();
             connection.setAutoCommit(false);
-            Throwable failure = null;
+            R result;
             try {
-                R result = work.apply(new TransactionScope(connection));
+                result = work.apply(new TransactionScope(connection));
                 connection.commit();
-                return result;
-            } catch (Throwable t) {
-                failure = t;
-                try {
-                    connection.rollback();
-                } catch (SQLException rollbackFailure) {
-                    t.addSuppressed(rollbackFailure);
-                }
-                throw t;
-            } finally {
-                try {
-                    connection.setAutoCommit(previousAutoCommit);
-                } catch (SQLException restoreFailure) {
-                    if (failure == null) {
-                        // Committed, but the connection is unusable afterwards: say so, as before.
-                        throw restoreFailure;
-                    }
-                    failure.addSuppressed(restoreFailure);
-                }
+            } catch (Throwable failure) {
+                rollback(connection, previousAutoCommit, failure);
+                throw failure;
             }
+            connection.setAutoCommit(previousAutoCommit);
+            return result;
         } catch (SQLException e) {
             throw new JobStoreException("Job store operation failed: " + e.getMessage(), e);
+        }
+    }
+
+    private static void rollback(Connection connection, boolean previousAutoCommit, Throwable failure) {
+        try {
+            connection.rollback();
+        } catch (Throwable rollbackFailure) {
+            failure.addSuppressed(rollbackFailure);
+            try {
+                connection.abort(Runnable::run);
+            } catch (Throwable abortFailure) {
+                failure.addSuppressed(abortFailure);
+            }
+            return;
+        }
+        try {
+            connection.setAutoCommit(previousAutoCommit);
+        } catch (Throwable restoreFailure) {
+            failure.addSuppressed(restoreFailure);
         }
     }
 

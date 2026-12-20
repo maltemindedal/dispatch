@@ -15,25 +15,20 @@ Use H2 for local HTTP work and PostgreSQL for contention and recovery. Keep the 
 either adapter changes. See the [module diagram](overview.md) and
 [store differences](limitations.md#store-differences).
 
-## First fix
+## JDBC rollback safety
 
-**High priority. A failed JDBC scope can leave committed work if rollback itself fails.**
-The assessment reproduced this on PostgreSQL 17.12 and H2 2.5.252. The ordinary rollback
-control left no visible row. With the injected failure, a second connection saw one row.
+At the assessed revision, a failed rollback followed by restoring auto-commit could
+[commit the open transaction](https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/Connection.html#setAutoCommit(boolean)).
+A second connection saw the failed insert on PostgreSQL 17.12 and H2 2.5.252.
 
-1. Extend `JdbcScopeAtomicityTest.failedRollbackKeepsTheOriginalFailure`. Keep a second
-   connection open. Insert a job in the scope, throw from the callback and make rollback
-   throw before it reaches the driver. Keep the connection otherwise usable.
-2. Assert that the reader cannot find the job. The current test checks only the exceptions.
-   Restoring auto-commit on an open transaction can
-   [commit it](https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/Connection.html#setAutoCommit(boolean)).
-3. Discard the suspect connection without enabling auto-commit. Preserve the original
-   exception and suppressed failures. Test both databases and a subsequent pool checkout.
-4. Exercise the same failure through a scheduled `POST /jobs` with test-only fault injection.
-   Expect the generic store error, no visible row and a healthy subsequent submission.
-   Read back and cancel that second job.
+`JdbcJobRows` now restores auto-commit only after commit or rollback succeeds. When rollback
+fails, it requests a JDBC abort and closes the handle. The original failure retains the
+cleanup errors. Driver support for abort varies. The H2 driver used here ignores it, so
+Hikari's rollback on close matters. Test this path before changing drivers or pools.
 
-Keep a lost commit response separate. The transaction may already have committed.
+`JdbcScopeAtomicityTest.failedRollbackDoesNotCommit` checks from a second connection that
+the failed insert is absent, then inserts the same job successfully. Keep a lost commit
+response separate. A transaction may already have committed when its response is lost.
 A client that repeats a submission can create a second job.
 
 ## Next checks for contributors
