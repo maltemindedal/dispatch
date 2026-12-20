@@ -3,6 +3,18 @@
 # Usage: verify.sh <doctor|core-test|local-test|build|launch|submit|lifecycle|stop|cleanup|all>
 set -uo pipefail
 
+usage() {
+  sed -n '2,3p' "$0"
+  echo "VERIFY_STRICT must be 0 (default) or 1."
+  exit 2
+}
+
+VERIFY_STRICT="${VERIFY_STRICT-0}"
+case "$VERIFY_STRICT" in
+  0|1) ;;
+  *) usage ;;
+esac
+
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(git -C "$HERE" rev-parse --show-toplevel)"
 RUN_ID="${DISPATCH_VERIFY_RUN:-$(date +%Y%m%d-%H%M%S)-$$}"
@@ -122,6 +134,7 @@ build() {
     gradle_check build build
   else
     echo "  SKIP full build: PostgreSQL Testcontainers tests require Docker. Running local-test."
+    echo "  Unverified on PostgreSQL: claim contention, recovery, store, schema and API tests."
     SKIPPED=1
     local_test
   fi
@@ -303,7 +316,19 @@ case "$STEP" in
     fi
     trap - EXIT
     if [ "$STARTED" = 1 ]; then cleanup; fi ;;
-  *) sed -n '2,3p' "$0"; exit 2 ;;
+  *) usage ;;
 esac
-if [ "$FAILED" != 0 ]; then echo "RESULT: FAIL ($STEP)"; elif [ "$SKIPPED" != 0 ]; then echo "RESULT: PASS with SKIP ($STEP): skipped steps are unverified"; else echo "RESULT: PASS ($STEP)"; fi
-exit "$FAILED"
+if [ "$SKIPPED" != 0 ]; then
+  echo "  Rerun with Docker: VERIFY_STRICT=1 .agents/skills/verify-dispatch/scripts/verify.sh $STEP"
+fi
+if [ "$FAILED" != 0 ]; then
+  echo "RESULT: FAIL ($STEP)"
+  exit 1
+elif [ "$SKIPPED" = 0 ]; then
+  echo "RESULT: PASS ($STEP)"
+elif [ "$VERIFY_STRICT" = 1 ]; then
+  echo "RESULT: INCOMPLETE ($STEP): VERIFY_STRICT=1 requires PostgreSQL checks"
+  exit 1
+else
+  echo "RESULT: PASS with SKIP ($STEP): skipped steps are unverified"
+fi

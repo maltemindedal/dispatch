@@ -5,13 +5,27 @@ description: Drive dispatch (durable Java job queue with a Spring Boot REST edge
 
 # Verify dispatch
 
-Users touch dispatch through its REST API (`docs/reference/api.md`). Contributors touch `./gradlew build`. Everything goes through one helper:
+Run full verification from the repo root with JDK 21 on `PATH`, Git, Python 3, curl, ps and Docker.
 
 ```sh
-.agents/skills/verify-dispatch/scripts/verify.sh <doctor|core-test|local-test|build|launch|submit|lifecycle|stop|cleanup|all>
+VERIFY_STRICT=1 .agents/skills/verify-dispatch/scripts/verify.sh all
 ```
 
-Each step prints `PASS`/`FAIL`/`SKIP` lines and ends with `RESULT: PASS`, `RESULT: PASS with SKIP` or `RESULT: FAIL`. The exit code is 0 unless something failed. A SKIP still means that step is unverified.
+For a quick check without Docker, replace `all` with `core-test`. Strict mode requires
+only the checks requested. Without Docker, `build` and `all` run `local-test` and print
+the missing PostgreSQL coverage and a rerun command. Only `./gradlew build` with Docker
+satisfies the pre-PR and CI gate.
+
+Report failures and skips separately. Read the `RESULT` line and exit status.
+
+| Result | Exit | Meaning |
+| --- | --- | --- |
+| `PASS` | 0 | All requested checks passed. |
+| `PASS with SKIP` | 0 | Checks passed with a skip and `VERIFY_STRICT` unset or `0`. |
+| `INCOMPLETE` | 1 | A required check was skipped with `VERIFY_STRICT=1`. |
+| `FAIL` | 1 | A check failed, even if another was skipped. |
+
+An unknown step or a `VERIFY_STRICT` value other than `0` or `1` exits 2.
 
 ## Launch
 
@@ -27,7 +41,7 @@ The jar reads only packaged configuration in an isolated environment. Inherited 
 
 - `core-test` runs `./gradlew :dispatch-core:test`, the engine tests, which need no Docker.
 - `local-test` runs the core and lint tests, `checkRepo`, the H2 and claim index tests, and the Docker-free API tests. It needs no Docker.
-- `build` runs the full `./gradlew build` gate with Docker. Without a daemon it runs `local-test` and reports the full build as skipped. Only a full build satisfies the pre-PR gate.
+- `build` runs the full `./gradlew build` gate with Docker.
 - `submit` checks a single job end to end:
   - `POST /jobs` with `resize-image` returns 201, and polling `GET /jobs/{id}` sees `COMPLETED` on attempt 1 with the submitted payload.
   - An unknown type returns 422.
