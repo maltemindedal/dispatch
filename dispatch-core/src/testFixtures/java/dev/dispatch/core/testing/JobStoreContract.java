@@ -139,8 +139,8 @@ public abstract class JobStoreContract {
             Instant expiry = now().plusNanos(2000);
             assertThat(running.lockedUntil()).isEqualTo(expiry);
             assertThat(reload(job)).isEqualTo(running);
-            assertThat(store.reclaimExpiredLeases(expiry.minusNanos(1), 1)).isZero();
-            assertThat(store.reclaimExpiredLeases(expiry, 1)).isOne();
+            assertThat(store.reclaimExpiredLeases(expiry.minusNanos(1), 1).reclaimed()).isZero();
+            assertThat(store.reclaimExpiredLeases(expiry, 1).reclaimed()).isOne();
         }
 
         @Test
@@ -412,7 +412,7 @@ public abstract class JobStoreContract {
             Job job = store.insert(new JobSubmission("send-email", "{}", 0, 0, null), now());
             Lease stalled = store.claim(WORKER, 1, LEASE, now()).get(0).lease();
             clock.advance(LEASE.plusSeconds(1));
-            assertThat(store.reclaimExpiredLeases(now(), 100)).isEqualTo(1);
+            assertThat(store.reclaimExpiredLeases(now(), 100).reclaimed()).isEqualTo(1);
             assertThat(reload(job).state()).isEqualTo(JobState.DEAD);
             // The manual retry resets the attempt count, so the next claim is attempt 1 again.
             assertThat(store.retryDeadJob(job.id(), now())).isInstanceOf(JobActionResult.Done.class);
@@ -556,10 +556,10 @@ public abstract class JobStoreContract {
 
             // Lease still live: nothing to reclaim.
             clock.advance(LEASE.minusSeconds(1));
-            assertThat(store.reclaimExpiredLeases(now(), 100)).isZero();
+            assertThat(store.reclaimExpiredLeases(now(), 100).reclaimed()).isZero();
 
             clock.advance(Duration.ofSeconds(2));
-            assertThat(store.reclaimExpiredLeases(now(), 100)).isEqualTo(1);
+            assertThat(store.reclaimExpiredLeases(now(), 100)).isEqualTo(new JobStore.ReclaimResult(1, 0));
 
             Job reclaimed = reload(job);
             assertThat(reclaimed.state()).isEqualTo(JobState.PENDING);
@@ -576,7 +576,7 @@ public abstract class JobStoreContract {
             Lease lost = store.claim(WORKER, 1, LEASE, now()).get(0).lease();
             clock.advance(LEASE.plusSeconds(1));
 
-            assertThat(store.reclaimExpiredLeases(now(), 100)).isEqualTo(1);
+            assertThat(store.reclaimExpiredLeases(now(), 100)).isEqualTo(new JobStore.ReclaimResult(1, 1));
 
             Job dead = reload(job);
             assertThat(dead.state()).isEqualTo(JobState.DEAD);
@@ -602,7 +602,7 @@ public abstract class JobStoreContract {
             for (int attempt = 1; attempt <= 3; attempt++) {
                 assertThat(store.claim(WORKER, 1, LEASE, now())).hasSize(1);
                 clock.advance(LEASE.plusSeconds(1));
-                assertThat(store.reclaimExpiredLeases(now(), 100)).isEqualTo(1);
+                assertThat(store.reclaimExpiredLeases(now(), 100).reclaimed()).isEqualTo(1);
                 assertThat(reload(job).state()).as("after crash %d", attempt)
                         .isEqualTo(JobState.PENDING);
                 assertThat(reload(job).attempt()).isEqualTo(attempt);
@@ -610,7 +610,7 @@ public abstract class JobStoreContract {
 
             assertThat(store.claim(WORKER, 1, LEASE, now())).hasSize(1);
             clock.advance(LEASE.plusSeconds(1));
-            assertThat(store.reclaimExpiredLeases(now(), 100)).isEqualTo(1);
+            assertThat(store.reclaimExpiredLeases(now(), 100).reclaimed()).isEqualTo(1);
             assertThat(reload(job).state()).isEqualTo(JobState.DEAD);
             assertThat(reload(job).attempt()).isEqualTo(4);
         }
@@ -671,7 +671,7 @@ public abstract class JobStoreContract {
             Job third = store.claim(WORKER, 1, LEASE, now()).get(0);
 
             clock.advance(LEASE.plusMinutes(1));
-            assertThat(store.reclaimExpiredLeases(now(), 2)).isEqualTo(2);
+            assertThat(store.reclaimExpiredLeases(now(), 2).reclaimed()).isEqualTo(2);
 
             // A cap must take the most-abandoned work, not an arbitrary two of the three.
             // otherwise a queue that is always over the cap can starve one job indefinitely.

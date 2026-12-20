@@ -51,11 +51,11 @@ See [payload limits](../reference/api.md#post-jobs).
 All three stores use whole microseconds. The shared contract checks schedule, lease and retry
 boundaries, including a sweep one nanosecond early. See [timing](reliability.md#time-precision).
 
-## Next checks for contributors
+## Dead-letter accounting
 
-| Priority | Risk | Proposed acceptance check |
-| --- | --- | --- |
-| Medium | Misleading counters | Cover a last lease expiry in `StatsContractTest`. Decide whether `deadLettered` should include it. |
+`StatsContractTest` checks that the instance reclaiming a final lease counts both the
+reclaim and the dead letter once. A late worker result cannot add a second dead letter.
+See [stats](../reference/api.md#get-stats).
 
 ### Exercise the failure windows
 

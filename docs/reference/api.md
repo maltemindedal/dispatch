@@ -142,7 +142,7 @@ The response separates cluster-wide facts from process-local ones:
 | `succeeded` | Attempts this worker recorded as `COMPLETED`. |
 | `failedAttempts` | Attempts that threw here. |
 | `retriesScheduled` | Failures put back on the queue with a backoff. |
-| `deadLettered` | Attempts this worker recorded as `DEAD`. A final lease expiry counts only under `leasesReclaimed`. |
+| `deadLettered` | Jobs this instance moved to `DEAD`. A final lease expiry also counts under `leasesReclaimed`. A manual retry leaves both counters unchanged. |
 | `leasesReclaimed` | Abandoned leases this instance's sweeper took back: the job went to `PENDING`, or to `DEAD` if that was its last permitted attempt. |
 | `leasesLost` | Results that could not be recorded because the lease was gone. |
 | `inFlight` | Attempts currently executing on this instance, including outcome recording. |

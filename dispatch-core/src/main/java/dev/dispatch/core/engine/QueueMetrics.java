@@ -1,5 +1,6 @@
 package dev.dispatch.core.engine;
 
+import dev.dispatch.core.store.JobStore;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.LongAdder;
@@ -66,8 +67,9 @@ public final class QueueMetrics {
         deadLettered.increment();
     }
 
-    void leasesReclaimed(int count) {
-        leasesReclaimed.add(count);
+    void leasesReclaimed(JobStore.ReclaimResult result) {
+        leasesReclaimed.add(result.reclaimed());
+        deadLettered.add(result.deadLettered());
     }
 
     /** A result could not be recorded because another worker had taken the job over. */

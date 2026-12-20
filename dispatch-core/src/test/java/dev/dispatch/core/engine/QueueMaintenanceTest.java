@@ -105,6 +105,7 @@ class QueueMaintenanceTest {
     private FlakyRows rows;
     private JobStore store;
     private QueueMaintenance maintenance;
+    private final QueueMetrics metrics = new QueueMetrics();
     private final AtomicInteger wakeUps = new AtomicInteger();
 
     @BeforeEach
@@ -117,7 +118,7 @@ class QueueMaintenanceTest {
                         .workerId("maintenance-test")
                         .maintenanceInterval(Duration.ofMillis(20))
                         .build(),
-                new QueueMetrics(), clock, wakeUps::incrementAndGet);
+                metrics, clock, wakeUps::incrementAndGet);
     }
 
     @AfterEach
@@ -157,6 +158,28 @@ class QueueMaintenanceTest {
         QueueMaintenance.SweepResult result = maintenance.sweep();
 
         assertThat(result.promoted()).isEqualTo(1);
+        assertThat(wakeUps).hasValue(1);
+    }
+
+    @Test
+    @DisplayName("a mixed sweep counts only exhausted jobs as dead letters and only wakes for pending work")
+    void mixedExpiry() {
+        store.insert(new JobSubmission("record", "{}", 0, 0, null), clock.instant());
+        store.insert(new JobSubmission("record", "{}", 0, 0, null), clock.instant());
+        store.insert(new JobSubmission("record", "{}", 0, 1, null), clock.instant());
+        Duration lease = Duration.ofSeconds(1);
+        assertThat(store.claim("lost", 3, lease, clock.instant())).hasSize(3);
+        clock.advance(lease);
+        assertThat(maintenance.sweep().reclaimed()).isEqualTo(3);
+        assertThat(metrics.leasesReclaimed()).isEqualTo(3);
+        assertThat(metrics.deadLettered()).isEqualTo(2);
+        assertThat(wakeUps).hasValue(1);
+
+        assertThat(store.claim("lost", 1, lease, clock.instant())).hasSize(1);
+        clock.advance(lease);
+        assertThat(maintenance.sweep().reclaimed()).isOne();
+        assertThat(metrics.leasesReclaimed()).isEqualTo(4);
+        assertThat(metrics.deadLettered()).isEqualTo(3);
         assertThat(wakeUps).hasValue(1);
     }
 

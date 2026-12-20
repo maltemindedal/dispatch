@@ -180,7 +180,7 @@ public final class JobStore implements AutoCloseable {
      * @return how many jobs were promoted
      */
     public int promoteDueJobs(Instant now, int limit) {
-        return sweep(JobSelection.DUE, now, limit, job -> job.promotedToPending(now));
+        return sweep(JobSelection.DUE, now, limit, job -> job.promotedToPending(now)).size();
     }
 
     /**
@@ -189,11 +189,16 @@ public final class JobStore implements AutoCloseable {
      * its last permitted one goes to DEAD instead (see {@link Job#reclaimed}), so a job that keeps
      * killing its workers cannot be retried without end.
      *
-     * @return how many leases were reclaimed, whether the job went back to PENDING or to DEAD
+     * @return the number reclaimed and how many of those became dead letters
      */
-    public int reclaimExpiredLeases(Instant now, int limit) {
-        return sweep(JobSelection.EXPIRED_LEASE, now, limit, job -> job.reclaimed(now));
+    public ReclaimResult reclaimExpiredLeases(Instant now, int limit) {
+        List<Job> changed = sweep(JobSelection.EXPIRED_LEASE, now, limit, job -> job.reclaimed(now));
+        long dead = changed.stream().filter(job -> job.state() == JobState.DEAD).count();
+        return new ReclaimResult(changed.size(), Math.toIntExact(dead));
     }
+
+    /** Counts from one committed batch. The reclaimed total includes the dead letters. */
+    public record ReclaimResult(int reclaimed, int deadLettered) {}
 
     // ---------------------------------------------------------------- operator actions
 
@@ -264,14 +269,15 @@ public final class JobStore implements AutoCloseable {
     }
 
     /** The shared shape of the two maintenance sweeps. */
-    private int sweep(JobSelection selection, Instant now, int limit, UnaryOperator<Job> transition) {
+    private List<Job> sweep(JobSelection selection, Instant now, int limit, UnaryOperator<Job> transition) {
         if (limit <= 0) {
-            return 0;
+            return List.of();
         }
         return rows.inExclusiveScope(scope -> {
-            List<Job> due = scope.matching(selection, now.truncatedTo(ChronoUnit.MICROS), limit);
-            scope.write(due.stream().map(transition).toList());
-            return due.size();
+            List<Job> changed = scope.matching(selection, now.truncatedTo(ChronoUnit.MICROS), limit)
+                    .stream().map(transition).toList();
+            scope.write(changed);
+            return changed;
         });
     }
 

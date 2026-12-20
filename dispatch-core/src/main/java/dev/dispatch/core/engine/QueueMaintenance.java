@@ -71,15 +71,16 @@ public final class QueueMaintenance implements AutoCloseable {
     public SweepResult sweep() {
         Instant now = clock.instant();
         int promoted = store.promoteDueJobs(now, config.maintenanceBatchSize());
-        int reclaimed = store.reclaimExpiredLeases(now, config.maintenanceBatchSize());
+        JobStore.ReclaimResult result = store.reclaimExpiredLeases(now, config.maintenanceBatchSize());
+        int reclaimed = result.reclaimed();
         if (reclaimed > 0) {
-            metrics.leasesReclaimed(reclaimed);
+            metrics.leasesReclaimed(result);
             log.warn("Reclaimed {} job(s) from workers that never reported back", reclaimed);
         }
         if (promoted > 0) {
             log.debug("Promoted {} due job(s) to PENDING", promoted);
         }
-        if (promoted + reclaimed > 0) {
+        if (promoted > 0 || reclaimed > result.deadLettered()) {
             // New claimable work exists; do not make the dispatcher wait out its poll interval.
             onWorkPromoted.run();
         }
@@ -96,7 +97,7 @@ public final class QueueMaintenance implements AutoCloseable {
     }
 
     /** @param promoted jobs moved SCHEDULED/FAILED -> PENDING
-     *  @param reclaimed jobs moved RUNNING -> PENDING after their lease expired */
+     *  @param reclaimed jobs moved RUNNING -> PENDING or DEAD after their lease expired */
     public record SweepResult(int promoted, int reclaimed) {
     }
 }

@@ -82,6 +82,7 @@ class ManualRetryStaleOutcomeTest {
 
         clock.advance(LEASE.plusSeconds(1));
         assertThat(queue.sweep().reclaimed()).isEqualTo(1);
+        assertThat(queue.metrics().deadLettered()).isOne();
         assertThat(store.find(job.id()).orElseThrow().state()).isEqualTo(JobState.DEAD);
         assertThat(queue.retryDeadJob(job.id())).isInstanceOf(JobActionResult.Done.class);
 
@@ -112,7 +113,7 @@ class ManualRetryStaleOutcomeTest {
             assertThat(seen.state()).as("the retried job is still running").isEqualTo(JobState.RUNNING);
             assertThat(seen.heldUnder(secondClaim.lease())).isTrue();
             assertThat(queue.metrics().leasesLost()).isEqualTo(1);
-            assertThat(queue.metrics().deadLettered()).isZero();
+            assertThat(queue.metrics().deadLettered()).isOne();
 
             releaseSecondRun.countDown();
             assertThat(cycles.second().awaitCompletion(PATIENCE)).isTrue();
