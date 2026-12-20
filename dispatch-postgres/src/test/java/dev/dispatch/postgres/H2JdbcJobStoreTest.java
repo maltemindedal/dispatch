@@ -2,10 +2,10 @@ package dev.dispatch.postgres;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import dev.dispatch.core.store.JobRows;
 import dev.dispatch.core.store.JobStore;
 import dev.dispatch.core.testing.JobStoreContract;
 import java.util.UUID;
-import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 
@@ -23,7 +23,7 @@ class H2JdbcJobStoreTest extends JobStoreContract {
     private static HikariDataSource dataSource;
 
     @Override
-    protected JobStore createStore() {
+    protected JobRows createRows() {
         if (dataSource == null) {
             HikariConfig config = new HikariConfig();
             // A private in-memory database per test class run, kept alive by DB_CLOSE_DELAY.
@@ -34,15 +34,9 @@ class H2JdbcJobStoreTest extends JobStoreContract {
             dataSource = new HikariDataSource(config);
             JobSchema.initialize(dataSource);
         }
-        JobStore store = JobStore.over(new JdbcJobRows(dataSource));
-        store.deleteAll();
-        return store;
-    }
-
-    @Override
-    protected JobStore createStore(Supplier<UUID> ids) {
-        createStore();
-        return JobStore.over(new JdbcJobRows(dataSource), ids);
+        JobRows rows = new JdbcJobRows(dataSource);
+        JobStore.over(rows).deleteAll();
+        return rows;
     }
 
     @AfterAll

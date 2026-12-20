@@ -10,6 +10,7 @@ import dev.dispatch.core.job.JobSubmission;
 import dev.dispatch.core.job.Lease;
 import dev.dispatch.core.retry.RetryPolicy;
 import dev.dispatch.core.store.JobFilter;
+import dev.dispatch.core.store.JobRows;
 import dev.dispatch.core.store.JobStore;
 import dev.dispatch.core.store.JobStoreException;
 import java.time.Duration;
@@ -38,8 +39,8 @@ import org.junit.jupiter.api.Test;
  * share one suite. They are not merely swappable in principle. The suite includes the
  * claim-exclusivity test that checks the queue's locking guarantee.
  *
- * <p>Subclasses supply a fresh, empty store from {@link #createStore()} and an id-injected
- * variant from {@link #createStore(Supplier)}.
+ * <p>Subclasses supply fresh, empty rows from {@link #createRows()}. Each test can exercise
+ * the store and the underlying scope against the same rows.
  */
 public abstract class JobStoreContract {
 
@@ -49,17 +50,21 @@ public abstract class JobStoreContract {
 
     protected MutableClock clock;
     protected JobStore store;
+    private JobRows rows;
 
-    /** @return an empty store; called before every test */
-    protected abstract JobStore createStore();
+    /** @return an empty adapter for this test */
+    protected abstract JobRows createRows();
 
     /** @return an empty store whose new-job ids come from {@code ids} */
-    protected abstract JobStore createStore(Supplier<UUID> ids);
+    protected JobStore createStore(Supplier<UUID> ids) {
+        return JobStore.over(createRows(), ids);
+    }
 
     @BeforeEach
     void setUpContract() {
         clock = MutableClock.atEpoch();
-        store = createStore();
+        rows = createRows();
+        store = JobStore.over(rows);
     }
 
     @AfterEach
@@ -90,6 +95,46 @@ public abstract class JobStoreContract {
     @DisplayName("generated two-attempt histories agree with the lifecycle model after every step")
     void lifecycleHistories() {
         LifecycleModel.check(store);
+    }
+
+    @Test
+    @DisplayName("a failed scope restores updated and deleted rows and removes new rows")
+    void mixedWritesRollBack() {
+        Job original = insertDue();
+        Job removed = insertDue();
+        Job added = Job.newJob(UUID.randomUUID(), JobSubmission.of("other", "{}"), now());
+        Job running = original.claimedBy(WORKER, UUID.randomUUID(), now(), LEASE);
+        RuntimeException failure = new IllegalStateException("after the last write");
+
+        assertThatThrownBy(() -> rows.inExclusiveScope(scope -> {
+            scope.write(List.of(running));
+            scope.write(List.of(running.completed(now())));
+            scope.delete(removed.id());
+            scope.insert(added);
+            assertThat(scope.read(added.id())).contains(added);
+            assertThat(scope.read(removed.id())).isEmpty();
+            throw failure;
+        })).isSameAs(failure);
+
+        assertThat(store.list(JobFilter.all())).containsExactlyInAnyOrder(original, removed);
+    }
+
+    @Test
+    @DisplayName("an error after clearing and reusing ids restores the original rows")
+    void clearRollsBackOnError() {
+        Job original = insertDue();
+        Job untouched = insertDue();
+        Job added = Job.newJob(UUID.randomUUID(), JobSubmission.of("other", "{}"), now());
+        AssertionError failure = new AssertionError("after clearing the store");
+
+        assertThatThrownBy(() -> rows.inExclusiveScope(scope -> {
+            scope.insert(added);
+            scope.deleteAll();
+            scope.insert(Job.newJob(original.id(), JobSubmission.of("replacement", "{}"), now()));
+            throw failure;
+        })).isSameAs(failure);
+
+        assertThat(store.list(JobFilter.all())).containsExactlyInAnyOrder(original, untouched);
     }
 
     // ------------------------------------------------------------------ insert
@@ -1015,7 +1060,7 @@ public abstract class JobStoreContract {
         @Test
         @DisplayName("close is safe to call twice")
         void closeIsIdempotent() throws Exception {
-            JobStore closeable = createStore();
+            JobStore closeable = JobStore.over(createRows());
             closeable.close();
             closeable.close();
         }

@@ -25,8 +25,11 @@ The selection and the update to `RUNNING` share a transaction. The database hold
 until that transaction ends. The handler runs outside it. A later claim can take the same job
 after a retry or reclaim.
 
-The in-memory adapter holds a `ReentrantLock` across the scope. Both adapters render the same
-`JobSelection`. They differ in rollback and contention. See
+The in-memory adapter holds a `ReentrantLock` across the scope. It keeps the original
+snapshot of each ID it changes. If the scope throws, it restores those rows and removes
+new ones before unlocking. Clearing the store touches every row.
+
+Both adapters render the same `JobSelection`. They differ in rollback and contention. See
 [store differences](limitations.md#store-differences).
 
 ## Time precision

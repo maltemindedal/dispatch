@@ -110,7 +110,8 @@ These tests cover the main contracts and execution paths:
 - **`JobStoreContract`** (`dispatch-core`, test fixtures): one suite of store-behaviour tests,
   run against all three stores: `InMemoryJobStoreTest`, `H2JdbcJobStoreTest`, and
   `PostgresJdbcJobStoreTest` all extend it. Every store must claim exclusively, order by priority
-  then age, reject writes from a worker that lost its lease, and reclaim expired leases. See the
+  then age, reject writes from a worker that lost its lease, and reclaim expired leases.
+  The same suite checks that a failed scope rolls back inserts, updates and deletes. See the
   [known differences](docs/architecture/limitations.md#store-differences). Any new store adapter
   should run the contract first.
 - **`LifecycleModel`** (core test fixtures) generates 30 histories per store through
