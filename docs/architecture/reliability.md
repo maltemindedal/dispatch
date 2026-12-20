@@ -108,6 +108,11 @@ batches because the same downstream service was down for all of them. Without
 jitter that batch retries in lockstep forever and every retry wave arrives at the recovering
 service simultaneously.
 
+The policy rounds growth and jitter to the nearest nanosecond. A base delay of 500
+microseconds with no jitter doubles to one millisecond on the second failure. A zero
+base stays immediate. The store rounds the resulting [deadline](#time-precision) up
+to a whole microsecond. The next sweep still determines when the job becomes claimable.
+
 The knobs are in the [configuration reference](../reference/configuration.md#retry-settings-dispatchretry).
 
 ## Graceful shutdown
