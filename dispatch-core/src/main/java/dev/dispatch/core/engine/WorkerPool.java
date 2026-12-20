@@ -275,7 +275,7 @@ public final class WorkerPool implements AutoCloseable {
          * @return true if they all finished within {@code timeout}
          */
         public boolean awaitCompletion(Duration timeout) throws InterruptedException {
-            return finished.await(timeout.toMillis(), TimeUnit.MILLISECONDS);
+            return finished.await(TimeUnit.NANOSECONDS.convert(timeout), TimeUnit.NANOSECONDS);
         }
     }
 
@@ -324,7 +324,8 @@ public final class WorkerPool implements AutoCloseable {
         boolean drained = false;
         pool.shutdown();
         try {
-            drained = pool.awaitTermination(drainDeadline.toMillis(), TimeUnit.MILLISECONDS);
+            drained = pool.awaitTermination(
+                    TimeUnit.NANOSECONDS.convert(drainDeadline), TimeUnit.NANOSECONDS);
             if (!drained) {
                 // 3. Deadline passed: interrupt the stragglers.
                 log.warn("Worker pool {} did not drain within {}; interrupting {} job(s)",

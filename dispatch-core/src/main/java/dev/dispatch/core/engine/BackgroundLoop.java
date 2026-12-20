@@ -1,6 +1,7 @@
 package dev.dispatch.core.engine;
 
 import java.time.Duration;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,10 +35,9 @@ final class BackgroundLoop {
      * @param interval how long to park after a cycle that found no work, or that failed
      */
     BackgroundLoop(String threadName, Duration initialDelay, Duration interval, Cycle cycle) {
-        // Converted once, and outside the loop: Duration.toNanos() throws for an interval beyond
-        // about 292 years, and a throw from the error handler would end the thread for good.
-        long initialDelayNanos = nanosSaturating(initialDelay);
-        long intervalNanos = nanosSaturating(interval);
+        // TimeUnit saturates at Long.MAX_VALUE when a duration is too long for nanoseconds.
+        long initialDelayNanos = TimeUnit.NANOSECONDS.convert(initialDelay);
+        long intervalNanos = TimeUnit.NANOSECONDS.convert(interval);
         thread = new Thread(() -> loop(cycle, initialDelayNanos, intervalNanos), threadName);
         thread.setDaemon(true);
     }
@@ -89,15 +89,6 @@ final class BackgroundLoop {
             thread.join(timeout);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-        }
-    }
-
-    /** {@code duration} in nanoseconds, or as many as a {@code long} holds if it is longer. */
-    private static long nanosSaturating(Duration duration) {
-        try {
-            return duration.toNanos();
-        } catch (ArithmeticException tooLong) {
-            return Long.MAX_VALUE;
         }
     }
 }

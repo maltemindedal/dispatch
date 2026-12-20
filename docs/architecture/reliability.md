@@ -119,6 +119,9 @@ The shutdown sequence on `SIGTERM` or `JobQueue.close()` has three steps:
 2. Let in-flight handlers finish, up to `shutdown-drain-timeout`.
 3. Interrupt whatever is still running past the deadline.
 
+Batch and shutdown waits keep sub-millisecond precision. Durations beyond the nanosecond
+range of a Java `long` use the longest representable wait (about 292 years).
+
 Interruption is cooperative. A handler that throws `InterruptedException` follows the normal
 failure path. A job claimed during shutdown can also miss dispatch if the executor rejects it.
 The claim counts in `claimed`. Only jobs the executor accepted appear in

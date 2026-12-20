@@ -113,6 +113,21 @@ class DispatchCycleTest {
     }
 
     @Test
+    @DisplayName("a batch wait beyond the millisecond range still sees a completed cycle")
+    void largeBatchTimeout() throws Exception {
+        WorkerPool.DispatchResult result = pool.dispatchOnce();
+        assertThat(result.awaitCompletion(Duration.ofSeconds(Long.MAX_VALUE))).isTrue();
+    }
+
+    @Test
+    @DisplayName("a drain timeout beyond the millisecond range still closes the pool")
+    void largeDrainTimeout() throws Exception {
+        pool.dispatchOnce();
+        assertThat(pool.shutdown(Duration.ofSeconds(Long.MAX_VALUE))).isTrue();
+        assertThatThrownBy(pool::dispatchOnce).hasMessageContaining("TERMINATED");
+    }
+
+    @Test
     @DisplayName("a started pool refuses hand-driven cycles")
     void startedPoolRefusesDispatchOnce() {
         pool.start();
