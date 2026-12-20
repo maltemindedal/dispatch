@@ -25,8 +25,14 @@ The selection and the update to `RUNNING` share a transaction. The database hold
 until that transaction ends. The handler runs outside it. A later claim can take the same job
 after a retry or reclaim.
 
-The in-memory adapter holds a `ReentrantLock` across the scope. Both adapters render the same
-`JobSelection`. They differ in rollback and contention. See
+The in-memory adapter holds a `ReentrantLock` across the scope. It keeps the original
+snapshot of each ID it changes. If the scope throws, it restores those rows and removes
+new ones before unlocking. Clearing the store touches every row.
+
+Updates only change existing rows. The type, payload, priority, retry budget and creation
+time stay as submitted, even when a sweep reads a snapshot without the payload.
+
+Both adapters render the same `JobSelection`. They differ in rollback and contention. See
 [store differences](limitations.md#store-differences).
 
 ## Time precision
@@ -39,7 +45,10 @@ retries, reclaims and zero backoffs stay due at the current clock reading.
 
 ## Delivery and attempts
 
-A successful submission creates a job. Each claim spends one attempt. A handler can run zero,
+A successful submission creates a job. If the generated ID already exists, all stores
+reject the insert and leave the existing job and any lease intact.
+
+Each claim spends one attempt. A handler can run zero,
 one or several times. Two failure windows explain why.
 
 | When the worker stops | What the next sweep can do after expiry |

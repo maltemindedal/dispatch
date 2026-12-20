@@ -5,12 +5,13 @@ import dev.dispatch.core.job.JobState;
 import dev.dispatch.core.store.JobFilter;
 import dev.dispatch.core.store.JobRows;
 import dev.dispatch.core.store.JobSelection;
+import dev.dispatch.core.store.JobStoreException;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -19,31 +20,26 @@ import java.util.stream.Stream;
 /**
  * Job rows in a map, for tests and single-process use.
  *
- * <p>Concurrency model: one {@link ReentrantLock} spans each exclusive scope, which gives the same
- * atomicity a database transaction does. Because the lock is reentrant and held for the whole
- * scope, a scope sees a consistent snapshot. This is the same guarantee {@code FOR UPDATE} gives the
- * JDBC adapter.
+ * <p>One {@link ReentrantLock} spans the whole scope. Reads see earlier writes in that
+ * scope. If it throws, restore the original rows before releasing the lock.
  *
- * <p>Three differences from a database are worth knowing. There is no rollback: a scope that throws
- * leaves behind whatever it had already written, which is acceptable because
- * {@code dev.dispatch.core.store.JobStore} never writes before its last decision. Reads take the
- * same lock writes do, so a listing sees a consistent snapshot but contends with claiming. That is the right
- * trade for a store whose job is tests and demos, and the reason this one is not the production
- * choice. Selections are answered by scanning and sorting the whole map, which takes O(n log n) per claim,
- * the first thing to fix at scale, but it renders exactly the same {@link JobSelection} the SQL
- * adapter does, which matters more: the two adapters are meant to be indistinguishable, and one
- * contract suite proves it.
+ * <p>Reads take the same lock as writes. Selections scan and sort the map, so claims
+ * take O(n log n) time and compete with listings.
  */
 public final class InMemoryJobRows implements JobRows {
 
-    private final Map<UUID, Job> jobs = new ConcurrentHashMap<>();
+    private final Map<UUID, Job> jobs = new HashMap<>();
     private final ReentrantLock lock = new ReentrantLock();
 
     @Override
     public <R> R inExclusiveScope(Function<Scope, R> work) {
+        MapScope scope = new MapScope();
         lock.lock();
         try {
-            return work.apply(new MapScope());
+            return work.apply(scope);
+        } catch (Throwable failure) {
+            scope.rollback();
+            throw failure;
         } finally {
             lock.unlock();
         }
@@ -51,9 +47,31 @@ public final class InMemoryJobRows implements JobRows {
 
     private final class MapScope implements Scope {
 
+        // A null value records an id absent at the first write. Keep it across later writes.
+        private final Map<UUID, Job> originals = new HashMap<>();
+
+        private void remember(UUID id) {
+            if (!originals.containsKey(id)) {
+                originals.put(id, jobs.get(id));
+            }
+        }
+
+        private void rollback() {
+            originals.forEach((id, original) -> {
+                if (original == null) {
+                    jobs.remove(id);
+                } else {
+                    jobs.put(id, original);
+                }
+            });
+        }
+
         @Override
         public void insert(Job job) {
-            jobs.put(job.id(), job);
+            remember(job.id());
+            if (jobs.putIfAbsent(job.id(), job) != null) {
+                throw new JobStoreException("A job with id " + job.id() + " already exists");
+            }
         }
 
         @Override
@@ -79,11 +97,24 @@ public final class InMemoryJobRows implements JobRows {
 
         @Override
         public void write(List<Job> updated) {
-            updated.forEach(job -> jobs.put(job.id(), job));
+            for (Job update : updated) {
+                Job stored = jobs.get(update.id());
+                if (stored == null) {
+                    continue;
+                }
+                remember(stored.id());
+                // Only the transition fields are writable. A sweep can even omit the payload.
+                jobs.put(stored.id(), new Job(
+                        stored.id(), stored.type(), stored.payload(), stored.priority(), stored.maxRetries(),
+                        update.attempt(), update.state(), update.scheduledAt(), stored.createdAt(),
+                        update.updatedAt(), update.lockedUntil(), update.lockedBy(), update.leaseId(),
+                        update.lastError()));
+            }
         }
 
         @Override
         public void delete(UUID id) {
+            remember(id);
             jobs.remove(id);
         }
 
@@ -112,6 +143,7 @@ public final class InMemoryJobRows implements JobRows {
 
         @Override
         public void deleteAll() {
+            jobs.keySet().forEach(this::remember);
             jobs.clear();
         }
     }

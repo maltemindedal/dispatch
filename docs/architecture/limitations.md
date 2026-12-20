@@ -58,8 +58,9 @@ the proposed order of work.
 
 ## Store differences
 
-The same `JobStoreContract` runs on all three stores. In memory, the lock excludes peers
-but does not undo writes. JDBC attempts rollback and requests abort if that fails.
+The same `JobStoreContract` runs on all three stores. The in-memory adapter restores
+changed rows on failure while holding the lock. A process exit still loses the whole map.
+JDBC attempts rollback and requests abort if that fails.
 See [rollback safety](readiness.md#jdbc-rollback-safety).
 
 For contention, use PostgreSQL. H2 can return an empty claim where PostgreSQL skips a busy

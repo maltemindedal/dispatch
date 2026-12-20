@@ -53,7 +53,11 @@ public interface JobRows extends AutoCloseable {
      */
     interface Scope {
 
-        /** Stores a brand-new job. The caller has already built it. */
+        /**
+         * Stores a brand-new job. The caller has already built it.
+         *
+         * @throws JobStoreException if the id already exists. The existing job keeps its lease.
+         */
         void insert(Job job);
 
         /**
@@ -81,7 +85,10 @@ public interface JobRows extends AutoCloseable {
          */
         List<Job> matching(JobSelection selection, Instant now, int limit);
 
-        /** Replaces rows by id with these snapshots. Fields a transition cannot change are ignored. */
+        /**
+         * Updates existing rows by id. Missing rows are skipped. Type, payload, priority,
+         * retry budget and creation time always come from the stored row.
+         */
         void write(List<Job> jobs);
 
         /** Removes one row. */
