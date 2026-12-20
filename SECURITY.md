@@ -35,8 +35,9 @@ on their own:
 - **Handlers may run more than once.** They can also miss their last opportunity to run if a
   worker crashes after claiming. Handlers must be idempotent. See
   [delivery and attempts](docs/architecture/reliability.md#delivery-and-attempts).
-- **`GET /jobs` is not bounded by payload size.** It returns up to 1000 rows with their full
-  payloads.
+- **`GET /jobs` limits each page** to 1,000 jobs and 8,388,608 UTF-16 code units of stored
+  payload and error text combined. This [page budget](docs/reference/api.md#get-jobs)
+  does not cap response bytes, heap use or individual job reads.
 - **The H2 web console runs SQL and arbitrary code** when the `dev` profile is started with
   `DISPATCH_H2_CONSOLE=true`. That is why it is off by default and meant for local use only.
 
