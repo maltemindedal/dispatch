@@ -21,14 +21,14 @@ class QueueMetricsTest {
         metrics.attemptFailed();
         metrics.jobSucceeded();
 
-        assertThat(metrics.attemptsFinished()).isEqualTo(3);
-        assertThat(metrics.failureRate()).isCloseTo(2.0 / 3.0, Offset.offset(1e-9));
+        assertThat(metrics.snapshot().attemptsFinished()).isEqualTo(3);
+        assertThat(metrics.snapshot().failureRate()).isCloseTo(2.0 / 3.0, Offset.offset(1e-9));
     }
 
     @Test
     @DisplayName("rates read as zero before anything has finished")
     void zeroBeforeAnyAttempts() {
-        assertThat(metrics.failureRate()).isZero();
+        assertThat(metrics.snapshot().failureRate()).isZero();
         assertThat(metrics.averageExecutionMillis()).isZero();
     }
 
@@ -46,6 +46,40 @@ class QueueMetricsTest {
     }
 
     @Test
+    @DisplayName("a concurrent reader cannot mix the total time and count of different runs")
+    void concurrentAverage() throws InterruptedException {
+        Duration elapsed = Duration.ofMillis(1);
+        metrics.jobStarted();
+        metrics.jobFinished(elapsed);
+        AtomicBoolean stop = new AtomicBoolean();
+        Thread writer = new Thread(() -> {
+            while (!stop.get()) {
+                metrics.jobStarted();
+                metrics.jobFinished(elapsed);
+            }
+        });
+        writer.start();
+        try {
+            for (int i = 0; i < 100_000; i++) {
+                assertThat(metrics.averageExecutionMillis()).isEqualTo(1.0);
+            }
+        } finally {
+            stop.set(true);
+            writer.join();
+        }
+    }
+
+    @Test
+    @DisplayName("the mean stays positive when total worker time exceeds a long in nanoseconds")
+    void cumulativeTimeOverflow() {
+        metrics.jobStarted();
+        metrics.jobFinished(Duration.ofDays(60_000));
+        metrics.jobStarted();
+        metrics.jobFinished(Duration.ofDays(70_000));
+        assertThat(metrics.averageExecutionMillis()).isEqualTo((double) Duration.ofDays(65_000).toMillis());
+    }
+
+    @Test
     @DisplayName("a run whose result was never recorded still counts as a run in the average")
     void unrecordedRunsAreAveragedToo() {
         // The lease was lost after the handler finished, so neither succeeded nor failedAttempts
@@ -58,7 +92,7 @@ class QueueMetricsTest {
 
         assertThat(metrics.averageExecutionMillis()).isCloseTo(200.0, Offset.offset(1e-9));
         // The per-attempt counters keep their own meaning.
-        assertThat(metrics.attemptsFinished()).isEqualTo(1);
+        assertThat(metrics.snapshot().attemptsFinished()).isEqualTo(1);
     }
 
     @Test
@@ -88,7 +122,7 @@ class QueueMetricsTest {
             long deadline = System.nanoTime() + Duration.ofMillis(300).toNanos();
             double worst = 0.0;
             while (System.nanoTime() < deadline) {
-                worst = Math.max(worst, metrics.failureRate());
+                worst = Math.max(worst, metrics.snapshot().failureRate());
             }
             // Only failures are being recorded, so the rate is 1.0 whenever it is read from a
             // consistent view. Reading the failures twice made it exceed 1.

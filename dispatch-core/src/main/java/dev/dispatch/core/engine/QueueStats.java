@@ -13,12 +13,12 @@ import java.util.Map;
  *
  * @param workerId        which instance produced the process-scoped numbers
  * @param depthByState    queue depth per state, read from shared storage (cluster-wide)
- * @param instanceMetrics counters for what this process has done since it started
+ * @param instanceMetrics instance counters sampled once for this report
  */
 public record QueueStats(
         String workerId,
         Map<JobState, Long> depthByState,
-        QueueMetrics instanceMetrics) {
+        QueueMetrics.Snapshot instanceMetrics) {
 
     public QueueStats {
         depthByState = Map.copyOf(depthByState);

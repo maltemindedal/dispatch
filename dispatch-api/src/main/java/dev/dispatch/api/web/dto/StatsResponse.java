@@ -62,8 +62,7 @@ public record StatsResponse(
         for (JobState state : JobState.values()) {
             depth.put(state.name(), stats.depth(state));
         }
-        // The one place engine counters are copied out: the projection onto the HTTP contract.
-        QueueMetrics instance = stats.instanceMetrics();
+        QueueMetrics.Snapshot instance = stats.instanceMetrics();
         return new StatsResponse(
                 stats.workerId(),
                 depth,

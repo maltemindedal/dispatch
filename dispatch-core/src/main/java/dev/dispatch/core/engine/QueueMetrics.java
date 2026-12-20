@@ -4,6 +4,7 @@ import dev.dispatch.core.store.JobStore;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Counters for what this process has done since it started.
@@ -25,9 +26,11 @@ public final class QueueMetrics {
     private final LongAdder deadLettered = new LongAdder();
     private final LongAdder leasesReclaimed = new LongAdder();
     private final LongAdder leasesLost = new LongAdder();
-    private final LongAdder executionNanos = new LongAdder();
-    private final LongAdder runsFinished = new LongAdder();
     private final AtomicInteger inFlight = new AtomicInteger();
+
+    private final ReentrantLock timing = new ReentrantLock();
+    private long runsFinished;
+    private double meanMillis;
 
     void jobSubmitted() {
         submitted.increment();
@@ -47,8 +50,15 @@ public final class QueueMetrics {
      */
     void jobFinished(Duration elapsed) {
         inFlight.decrementAndGet();
-        executionNanos.add(elapsed.toNanos());
-        runsFinished.increment();
+        double millis = elapsed.getSeconds() * 1_000.0 + elapsed.getNano() / 1_000_000.0;
+        timing.lock();
+        try {
+            // Update the mean directly. Total nanoseconds across all workers can overflow.
+            runsFinished++;
+            meanMillis += (millis - meanMillis) / runsFinished;
+        } finally {
+            timing.unlock();
+        }
     }
 
     void jobSucceeded() {
@@ -113,21 +123,35 @@ public final class QueueMetrics {
         return inFlight.get();
     }
 
-    /** Attempts that finished, successfully or not. A retried job counts once per attempt. */
-    public long attemptsFinished() {
-        return succeeded.sum() + failedAttempts.sum();
+    /** Sample each counter once. Workers may keep updating the live counters during this read. */
+    public Snapshot snapshot() {
+        return new Snapshot(submitted(), claimed(), succeeded(), failedAttempts(), retriesScheduled(),
+                deadLettered(), leasesReclaimed(), leasesLost(), inFlight(), averageExecutionMillis());
     }
 
-    /**
-     * Share of finished attempts that threw, in {@code [0, 1]}. Per attempt, not per job: a job
-     * that fails twice and then succeeds contributes two failures and one success.
-     */
-    public double failureRate() {
-        // Each counter is read once. Reading the failures again after computing the total let a
-        // failure that landed in between push the rate above 1.
-        long failed = failedAttempts.sum();
-        long total = succeeded.sum() + failed;
-        return total == 0 ? 0.0 : (double) failed / total;
+    /** The instance values in one report. Derive the rate from the counts in that report. */
+    public record Snapshot(
+            long submitted,
+            long claimed,
+            long succeeded,
+            long failedAttempts,
+            long retriesScheduled,
+            long deadLettered,
+            long leasesReclaimed,
+            long leasesLost,
+            int inFlight,
+            double averageExecutionMillis) {
+
+        /** Each retry counts as another attempt. */
+        public long attemptsFinished() {
+            return succeeded + failedAttempts;
+        }
+
+        /** Two failures followed by one success give a failure rate of two thirds. */
+        public double failureRate() {
+            long total = attemptsFinished();
+            return total == 0 ? 0.0 : (double) failedAttempts / total;
+        }
     }
 
     /**
@@ -136,7 +160,11 @@ public final class QueueMetrics {
      * every run that finished, whether or not its result was recorded.
      */
     public double averageExecutionMillis() {
-        long runs = runsFinished.sum();
-        return runs == 0 ? 0.0 : executionNanos.sum() / 1_000_000.0 / runs;
+        timing.lock();
+        try {
+            return meanMillis;
+        } finally {
+            timing.unlock();
+        }
     }
 }
