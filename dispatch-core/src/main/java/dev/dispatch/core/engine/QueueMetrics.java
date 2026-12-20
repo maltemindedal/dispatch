@@ -113,21 +113,35 @@ public final class QueueMetrics {
         return inFlight.get();
     }
 
-    /** Attempts that finished, successfully or not. A retried job counts once per attempt. */
-    public long attemptsFinished() {
-        return succeeded.sum() + failedAttempts.sum();
+    /** Sample each counter once. Workers may keep updating the live counters during this read. */
+    public Snapshot snapshot() {
+        return new Snapshot(submitted(), claimed(), succeeded(), failedAttempts(), retriesScheduled(),
+                deadLettered(), leasesReclaimed(), leasesLost(), inFlight(), averageExecutionMillis());
     }
 
-    /**
-     * Share of finished attempts that threw, in {@code [0, 1]}. Per attempt, not per job: a job
-     * that fails twice and then succeeds contributes two failures and one success.
-     */
-    public double failureRate() {
-        // Each counter is read once. Reading the failures again after computing the total let a
-        // failure that landed in between push the rate above 1.
-        long failed = failedAttempts.sum();
-        long total = succeeded.sum() + failed;
-        return total == 0 ? 0.0 : (double) failed / total;
+    /** The instance values in one report. Derive the rate from the counts in that report. */
+    public record Snapshot(
+            long submitted,
+            long claimed,
+            long succeeded,
+            long failedAttempts,
+            long retriesScheduled,
+            long deadLettered,
+            long leasesReclaimed,
+            long leasesLost,
+            int inFlight,
+            double averageExecutionMillis) {
+
+        /** Each retry counts as another attempt. */
+        public long attemptsFinished() {
+            return succeeded + failedAttempts;
+        }
+
+        /** Two failures followed by one success give a failure rate of two thirds. */
+        public double failureRate() {
+            long total = attemptsFinished();
+            return total == 0 ? 0.0 : (double) failedAttempts / total;
+        }
     }
 
     /**

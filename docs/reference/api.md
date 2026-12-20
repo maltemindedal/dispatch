@@ -150,6 +150,8 @@ The response separates cluster-wide facts from process-local ones:
   whole cluster right now. `backlog` is jobs still owed execution:
   `PENDING + SCHEDULED + FAILED`.
 - **`thisInstance`** counts what this process has done since it started, and resets on restart.
+  The report samples each counter once. Workers can make progress between samples.
+  The failure rate uses the two counts shown in the same response.
 
 | `thisInstance` field | Meaning |
 | --- | --- |

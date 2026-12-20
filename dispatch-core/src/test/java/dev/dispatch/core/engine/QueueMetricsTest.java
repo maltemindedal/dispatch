@@ -21,14 +21,14 @@ class QueueMetricsTest {
         metrics.attemptFailed();
         metrics.jobSucceeded();
 
-        assertThat(metrics.attemptsFinished()).isEqualTo(3);
-        assertThat(metrics.failureRate()).isCloseTo(2.0 / 3.0, Offset.offset(1e-9));
+        assertThat(metrics.snapshot().attemptsFinished()).isEqualTo(3);
+        assertThat(metrics.snapshot().failureRate()).isCloseTo(2.0 / 3.0, Offset.offset(1e-9));
     }
 
     @Test
     @DisplayName("rates read as zero before anything has finished")
     void zeroBeforeAnyAttempts() {
-        assertThat(metrics.failureRate()).isZero();
+        assertThat(metrics.snapshot().failureRate()).isZero();
         assertThat(metrics.averageExecutionMillis()).isZero();
     }
 
@@ -58,7 +58,7 @@ class QueueMetricsTest {
 
         assertThat(metrics.averageExecutionMillis()).isCloseTo(200.0, Offset.offset(1e-9));
         // The per-attempt counters keep their own meaning.
-        assertThat(metrics.attemptsFinished()).isEqualTo(1);
+        assertThat(metrics.snapshot().attemptsFinished()).isEqualTo(1);
     }
 
     @Test
@@ -88,7 +88,7 @@ class QueueMetricsTest {
             long deadline = System.nanoTime() + Duration.ofMillis(300).toNanos();
             double worst = 0.0;
             while (System.nanoTime() < deadline) {
-                worst = Math.max(worst, metrics.failureRate());
+                worst = Math.max(worst, metrics.snapshot().failureRate());
             }
             // Only failures are being recorded, so the rate is 1.0 whenever it is read from a
             // consistent view. Reading the failures twice made it exceed 1.

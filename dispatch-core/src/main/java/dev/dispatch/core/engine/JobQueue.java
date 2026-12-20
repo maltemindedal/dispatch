@@ -164,7 +164,7 @@ public final class JobQueue implements AutoCloseable {
     }
 
     public QueueStats stats() {
-        return new QueueStats(config.workerId(), store.countsByState(), metrics);
+        return new QueueStats(config.workerId(), store.countsByState(), metrics.snapshot());
     }
 
     public QueueMetrics metrics() {
