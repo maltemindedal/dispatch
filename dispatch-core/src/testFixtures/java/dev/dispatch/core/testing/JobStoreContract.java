@@ -85,6 +85,12 @@ public abstract class JobStoreContract {
         return store.find(job.id()).orElseThrow(() -> new AssertionError("job vanished: " + job.id()));
     }
 
+    @Test
+    @DisplayName("generated two-attempt histories agree with the lifecycle model after every step")
+    void lifecycleHistories() {
+        LifecycleModel.check(store);
+    }
+
     // ------------------------------------------------------------------ insert
 
     @Nested

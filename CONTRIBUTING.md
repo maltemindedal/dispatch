@@ -113,6 +113,17 @@ These tests cover the main contracts and execution paths:
   then age, reject writes from a worker that lost its lease, and reclaim expired leases. See the
   [known differences](docs/architecture/limitations.md#store-differences). Any new store adapter
   should run the contract first.
+- **`LifecycleModel`** (core test fixtures) generates 30 histories per store through
+  `JobStoreContract.lifecycleHistories`. It checks the stored state, attempt, payload and lease
+  against a small reference model. When changing the lifecycle, update the expected behaviour
+  from the contract. Keep the model independent of production transition and budget helpers.
+  Run all three stores with Docker from the repo root.
+
+  ```sh
+  ./gradlew :dispatch-core:test --tests '*InMemoryJobStoreTest.lifecycleHistories' \
+    :dispatch-postgres:test --tests '*JdbcJobStoreTest.lifecycleHistories'
+  ```
+
 - **`ConcurrentInstancesIntegrationTest`** (`dispatch-postgres`): two engine instances with
   separate connection pools against one containerised PostgreSQL, 300 jobs, asserting every job
   executed exactly once, that both instances did work, and that a job orphaned by a "crashed"
