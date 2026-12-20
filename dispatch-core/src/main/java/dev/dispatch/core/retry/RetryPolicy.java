@@ -1,5 +1,6 @@
 package dev.dispatch.core.retry;
 
+import dev.dispatch.core.internal.RetryRules;
 import java.time.Duration;
 
 /** Decides how long to wait before re-running a job that just failed. */
@@ -12,7 +13,7 @@ public interface RetryPolicy {
      * retry budget.
      *
      * @param attempt the attempt that just failed, 1-based
-     * @return how long to wait before the next attempt
+     * @return a nonnegative delay before the next attempt, zero for an immediate retry
      */
     Duration backoffAfter(int attempt);
 
@@ -23,6 +24,7 @@ public interface RetryPolicy {
 
     /** A flat delay between every attempt. */
     static RetryPolicy fixed(Duration delay) {
+        RetryRules.requireDelay("delay", delay);
         return attempt -> delay;
     }
 }

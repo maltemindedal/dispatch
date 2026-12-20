@@ -113,7 +113,12 @@ left, so a policy never has to answer for the attempt after the last. The rule l
 `PermanentJobFailureException` to skip the budget entirely. A malformed payload does not get better
 on the fourth attempt.
 
-Backoff is exponential with jitter:
+Retry delays must be nonnegative. A zero delay makes the retry due at the next sweep.
+A fixed policy rejects a null or negative delay on construction. If a custom policy
+returns either, the store rejects the write and leaves the lease intact. The worker
+logs the failure and the sweep can reclaim the job after expiry.
+
+The default policy uses this formula for exponential backoff with jitter.
 
 ```text
 delay = min(base * multiplier^(attempt-1), maxDelay) * (1 - jitter + jitter * random[0,1))

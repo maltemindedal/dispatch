@@ -605,6 +605,22 @@ public abstract class JobStoreContract {
         }
 
         @Test
+        @DisplayName("an invalid policy result leaves the original lease intact")
+        void invalidBackoff() {
+            insertDue();
+            Job running = store.claim(WORKER, 1, LEASE, now()).getFirst();
+            Lease lease = running.lease();
+
+            assertThatThrownBy(() -> store.fail(lease, "error", attempt -> Duration.ofSeconds(-1), now()))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("backoff");
+            assertThatThrownBy(() -> store.fail(lease, "error", attempt -> null, now()))
+                    .isInstanceOf(NullPointerException.class).hasMessageContaining("backoff");
+
+            assertThat(reload(running)).isEqualTo(running);
+            assertThat(store.fail(lease, "error", RetryPolicy.immediate(), now())).isPresent();
+        }
+
+        @Test
         @DisplayName("fail parks the job in FAILED until its backoff elapses")
         void failParksJob() {
             insertDue();

@@ -1,6 +1,7 @@
 package dev.dispatch.core.job;
 
 import dev.dispatch.core.internal.ClaimRules;
+import dev.dispatch.core.internal.RetryRules;
 import dev.dispatch.core.internal.JobText;
 import dev.dispatch.core.retry.RetryPolicy;
 import java.time.Duration;
@@ -255,7 +256,7 @@ public record Job(
         if (retriesExhausted()) {
             return deadLettered(error, now);
         }
-        Duration delay = retryPolicy.backoffAfter(attempt);
+        Duration delay = RetryRules.requireDelay("backoff", retryPolicy.backoffAfter(attempt));
         return failedWithRetryAt(delay.isZero() ? now : deadline(now.plus(delay)), error, now);
     }
 
