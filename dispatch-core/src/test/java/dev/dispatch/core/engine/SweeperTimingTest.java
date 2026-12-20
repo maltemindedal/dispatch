@@ -9,6 +9,8 @@ import dev.dispatch.core.store.memory.InMemoryJobRows;
 import dev.dispatch.core.testing.MutableClock;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
@@ -74,6 +76,33 @@ class SweeperTimingTest {
                 .map(Thread::getState)
                 .findFirst()
                 .orElse(Thread.State.NEW);
+    }
+
+    @Test
+    @DisplayName("concurrent starts install one sweeper and close stops it")
+    void concurrentStarts() throws Exception {
+        try (var starters = Executors.newFixedThreadPool(2)) {
+            for (int round = 0; round < 100; round++) {
+                try (var maintenance = maintenance(new CountingRows(false), Duration.ofHours(1))) {
+                    CyclicBarrier start = new CyclicBarrier(2);
+                    var first = starters.submit(() -> tryStart(maintenance, start));
+                    var second = starters.submit(() -> tryStart(maintenance, start));
+                    assertThat(first.get(5, TimeUnit.SECONDS)).isNotEqualTo(second.get(5, TimeUnit.SECONDS));
+                }
+            }
+        }
+        await().atMost(Duration.ofSeconds(5)).until(() -> sweeperThreadState() == Thread.State.NEW);
+    }
+
+    private static boolean tryStart(QueueMaintenance maintenance, CyclicBarrier start) throws Exception {
+        start.await(5, TimeUnit.SECONDS);
+        try {
+            maintenance.start();
+            return true;
+        } catch (IllegalStateException alreadyStarted) {
+            assertThat(alreadyStarted).hasMessage("QueueMaintenance already started");
+            return false;
+        }
     }
 
     @Test

@@ -1,9 +1,11 @@
 package dev.dispatch.core.engine;
 
 import dev.dispatch.core.store.JobStore;
+import dev.dispatch.core.store.JobStoreException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -33,7 +35,7 @@ public final class QueueMaintenance implements AutoCloseable {
     private final Clock clock;
     private final Runnable onWorkPromoted;
 
-    private volatile BackgroundLoop sweeper;
+    private final AtomicReference<BackgroundLoop> sweeper = new AtomicReference<>();
 
     public QueueMaintenance(
             JobStore store,
@@ -49,15 +51,15 @@ public final class QueueMaintenance implements AutoCloseable {
     }
 
     public void start() {
-        if (sweeper != null) {
-            throw new IllegalStateException("QueueMaintenance already started");
-        }
         BackgroundLoop loop = new BackgroundLoop(config.workerId() + "-maintenance",
                 config.maintenanceInterval(), config.maintenanceInterval(), () -> {
                     sweep();
                     return false;
                 });
-        sweeper = loop;
+        // Publish before starting so a concurrent close can stop even an unstarted loop.
+        if (!sweeper.compareAndSet(null, loop)) {
+            throw new IllegalStateException("QueueMaintenance already started");
+        }
         loop.start();
         log.debug("Maintenance sweeper started, every {}", config.maintenanceInterval());
     }
@@ -67,32 +69,52 @@ public final class QueueMaintenance implements AutoCloseable {
      * of waiting for the sweeper thread.
      *
      * @return promoted and reclaimed counts
+     * @throws JobStoreException if either operation failed. The other can still commit.
      */
     public SweepResult sweep() {
         Instant now = clock.instant();
-        int promoted = store.promoteDueJobs(now, config.maintenanceBatchSize());
-        JobStore.ReclaimResult result = store.reclaimExpiredLeases(now, config.maintenanceBatchSize());
-        int reclaimed = result.reclaimed();
-        if (reclaimed > 0) {
-            metrics.leasesReclaimed(result);
-            log.warn("Reclaimed {} job(s) from workers that never reported back", reclaimed);
+        int promoted;
+        try {
+            promoted = store.promoteDueJobs(now, config.maintenanceBatchSize());
+        } catch (JobStoreException failure) {
+            // Promotion and lease recovery use separate transactions. A broken promotion
+            // must not strand expired leases. Honour a stop interrupt before starting more work.
+            if (Thread.currentThread().isInterrupted()) {
+                throw failure;
+            }
+            try {
+                reclaim(now);
+            } catch (JobStoreException second) {
+                if (failure != second) {
+                    failure.addSuppressed(second);
+                }
+            }
+            throw failure;
         }
         if (promoted > 0) {
             log.debug("Promoted {} due job(s) to PENDING", promoted);
-        }
-        if (promoted > 0 || reclaimed > result.deadLettered()) {
-            // New claimable work exists; do not make the dispatcher wait out its poll interval.
             onWorkPromoted.run();
         }
-        return new SweepResult(promoted, reclaimed);
+        return new SweepResult(promoted, reclaim(now));
+    }
+
+    private int reclaim(Instant now) {
+        JobStore.ReclaimResult result = store.reclaimExpiredLeases(now, config.maintenanceBatchSize());
+        if (result.reclaimed() > 0) {
+            metrics.leasesReclaimed(result);
+            log.warn("Reclaimed {} job(s) from workers that never reported back", result.reclaimed());
+        }
+        if (result.reclaimed() > result.deadLettered()) {
+            onWorkPromoted.run();
+        }
+        return result.reclaimed();
     }
 
     @Override
     public void close() {
-        BackgroundLoop loop = sweeper;
+        BackgroundLoop loop = sweeper.getAndSet(null);
         if (loop != null) {
             loop.stop();
-            sweeper = null;
         }
     }
 

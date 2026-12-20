@@ -121,6 +121,24 @@ to a whole microsecond. The next sweep still determines when the job becomes cla
 
 The knobs are in the [configuration reference](../reference/configuration.md#retry-settings-dispatchretry).
 
+## Background waits
+
+Only one caller can start a given maintenance sweeper at a time. Closing it signals
+the loop to stop without waiting for a store call already in progress.
+
+A local submission wakes an idle dispatcher. If the submission arrives during an empty
+claim, the dispatcher checks again without waiting for the poll interval. A wait inside
+the store cannot consume this signal.
+
+Promotion and lease recovery commit separately. Each batch that makes work claimable
+wakes the dispatcher. A failed reclaim cannot undo a promotion. If promotion reports
+a storage failure, the sweeper still tries to reclaim expired leases unless interrupted.
+The sweep reports the first storage failure and attaches a second as a suppressed exception.
+
+After a failed cycle, the dispatcher waits one poll interval and the sweeper waits one
+maintenance interval. Submissions cannot shorten that backoff. Shutdown interrupts both
+kinds of wait.
+
 ## Graceful shutdown
 
 The shutdown sequence on `SIGTERM` or `JobQueue.close()` has three steps:
