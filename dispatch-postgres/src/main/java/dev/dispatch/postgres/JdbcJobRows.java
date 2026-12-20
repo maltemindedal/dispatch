@@ -138,18 +138,25 @@ public final class JdbcJobRows implements JobRows {
         try {
             connection.rollback();
         } catch (Throwable rollbackFailure) {
-            failure.addSuppressed(rollbackFailure);
+            recordCleanupFailure(failure, rollbackFailure);
             try {
                 connection.abort(Runnable::run);
             } catch (Throwable abortFailure) {
-                failure.addSuppressed(abortFailure);
+                recordCleanupFailure(failure, abortFailure);
             }
             return;
         }
         try {
             connection.setAutoCommit(previousAutoCommit);
         } catch (Throwable restoreFailure) {
-            failure.addSuppressed(restoreFailure);
+            recordCleanupFailure(failure, restoreFailure);
+        }
+    }
+
+    private static void recordCleanupFailure(Throwable failure, Throwable cleanupFailure) {
+        // A driver can rethrow the same instance. Self-suppression would mask it and skip abort.
+        if (failure != cleanupFailure) {
+            failure.addSuppressed(cleanupFailure);
         }
     }
 
