@@ -92,7 +92,7 @@ public final class WorkerPool implements AutoCloseable {
         this.config = Objects.requireNonNull(config, "config");
         this.metrics = Objects.requireNonNull(metrics, "metrics");
         this.clock = Objects.requireNonNull(clock, "clock");
-        this.capacity = new ClaimCapacity(config.concurrency());
+        this.capacity = new ClaimCapacity(config.concurrency(), () -> state.mayClaim());
         this.runner = new AttemptRunner(store, registry, retryPolicy, config, metrics, clock);
     }
 
@@ -215,13 +215,14 @@ public final class WorkerPool implements AutoCloseable {
                     });
                     owed--;
                 } catch (RejectedExecutionException e) {
-                    // Shutdown raced with this claim. Leave the job RUNNING and let its visibility
-                    // lease expire. The sweeper on this or another instance will pick it back up.
-                    capacity.release(1);
-                    owed--;
-                    finished.countDown();
-                    log.warn("Job {} claimed but not dispatched (pool shutting down); "
-                            + "it will be reclaimed after the visibility timeout", job.id());
+                    // Once the executor shuts down, the rest of the batch cannot run either.
+                    // Leave their leases for recovery and return their permits in finally.
+                    for (int skipped = 0; skipped < owed; skipped++) {
+                        finished.countDown();
+                    }
+                    log.warn("{} job(s) claimed but not dispatched during shutdown, starting at {}",
+                            owed, job.id());
+                    return new DispatchResult(claimed.subList(0, claimed.size() - owed), budget, finished);
                 }
             }
             return new DispatchResult(claimed, budget, finished);
@@ -233,8 +234,8 @@ public final class WorkerPool implements AutoCloseable {
     /**
      * What one dispatch cycle did.
      *
-     * <p>{@link #dispatched()} is the batch in claim order, the order the store handed them over,
-     * which is the thing worth asserting about priority and fairness. The virtual-thread scheduler
+     * <p>{@link #dispatched()} lists the jobs the executor accepted, in claim order.
+     * Shutdown can prevent the rest from being handed off. The virtual-thread scheduler
      * decides what order they actually <em>start</em> in, and never promised otherwise.
      */
     public static final class DispatchResult {
@@ -258,7 +259,7 @@ public final class WorkerPool implements AutoCloseable {
             return dispatched;
         }
 
-        /** How many permits the cycle reserved before claiming. It is at most the claim batch size. */
+        /** Permits reserved before claiming. Zero if shutdown ended a wait for capacity. */
         public int claimBudget() {
             return claimBudget;
         }
@@ -312,8 +313,8 @@ public final class WorkerPool implements AutoCloseable {
         log.info("Worker pool {} shutting down: no longer claiming, draining {} in-flight job(s), "
                 + "deadline {}", config.workerId(), metrics.inFlight(), drainDeadline);
 
-        // 1. Stop claiming. The dispatcher may be blocked on the semaphore or parked; interrupt
-        //    breaks it out of either. A DRIVEN pool has no dispatcher, only jobs to drain.
+        // 1. Manual callers have no dispatcher thread to interrupt. Wake them before draining.
+        capacity.wakeWaiters();
         if (loop != null) {
             loop.stop();
             loop.awaitStopped(Duration.ofSeconds(5));

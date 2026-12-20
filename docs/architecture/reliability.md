@@ -114,14 +114,16 @@ The knobs are in the [configuration reference](../reference/configuration.md#ret
 
 The shutdown sequence on `SIGTERM` or `JobQueue.close()` has three steps:
 
-1. Stop claiming. The dispatcher is interrupted out of its poll.
+1. Stop claiming. Interrupt the dispatcher and wake manual callers waiting for capacity.
+   A caller stopped while waiting returns an empty cycle with a zero claim budget.
 2. Let in-flight handlers finish, up to `shutdown-drain-timeout`.
 3. Interrupt whatever is still running past the deadline.
 
 Interruption is cooperative. A handler that throws `InterruptedException` follows the normal
 failure path. A job claimed during shutdown can also miss dispatch if the executor rejects it.
-The claim still appears in `DispatchResult.dispatched()`. Its lease is eligible for recovery
-on expiry, subject to the same budget as any other claim.
+The claim counts in `claimed`. Only jobs the executor accepted appear in
+`DispatchResult.dispatched()`. The sweep can reclaim a rejected job on expiry, subject to
+the same budget as any other claim.
 
 Under Spring, `server.shutdown: graceful` drains HTTP first, then the `JobQueue` bean is
 destroyed and drains the workers. A real `SIGTERM` under load logs it plainly:
