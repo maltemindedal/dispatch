@@ -23,8 +23,9 @@ At the assessed revision, a failed rollback followed by restoring auto-commit co
 A second connection saw the failed insert on PostgreSQL 17.12 and H2 2.5.252.
 
 `JdbcJobRows` now restores auto-commit only after commit or rollback succeeds. When rollback
-fails, it requests a JDBC abort and closes the handle. The original failure retains the
-cleanup errors. Driver support for abort varies. The H2 driver used here ignores it, so
+fails, it requests a JDBC abort and closes the handle. The original failure retains
+distinct cleanup errors. If rollback repeats the original exception instance, the adapter
+still requests abort. Driver support for abort varies. The H2 driver used here ignores it, so
 Hikari's rollback on close matters. Test this path before changing drivers or pools.
 
 `JdbcScopeAtomicityTest.failedRollbackDoesNotCommit` checks from a second connection that

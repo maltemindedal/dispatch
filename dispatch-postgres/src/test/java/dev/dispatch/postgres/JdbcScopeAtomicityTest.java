@@ -15,6 +15,8 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -27,8 +29,7 @@ import org.junit.jupiter.api.Test;
  * <p>Changing auto-commit inside a transaction commits it. Check visibility as well as the
  * exception chain, including when a second failure prevents rollback.
  *
- * <p>Run against every database the adapter supports; the in-memory adapter is documented as not
- * rolling back and is not part of this.
+ * <p>Run against both JDBC databases. The shared store contract covers in-memory rollback.
  */
 abstract class JdbcScopeAtomicityTest {
 
@@ -138,6 +139,55 @@ abstract class JdbcScopeAtomicityTest {
     }
 
     @Test
+    @DisplayName("a driver repeating the commit failure on rollback still gets an abort request")
+    void repeatedRollbackFailureStillAborts() {
+        SQLException lost = new SQLException("connection lost");
+        SQLException abort = new SQLException("abort failed");
+        JdbcJobRows rows = new JdbcJobRows(connectionsThatFail(Map.of(
+                "commit", lost, "rollback", lost, "abort", abort)));
+        Job job = newJob();
+
+        Throwable thrown = catchThrowable(() -> rows.inExclusiveScope(scope -> {
+            scope.insert(job);
+            return null;
+        }));
+
+        assertThat(thrown).isInstanceOf(JobStoreException.class);
+        assertThat(thrown.getCause()).isSameAs(lost);
+        assertThat(lost.getSuppressed()).containsExactly(abort);
+        assertThat(visible(new JdbcJobRows(dataSource()), job)).isFalse();
+    }
+
+    @Test
+    @DisplayName("an abort that repeats the commit failure preserves the distinct rollback failure")
+    void repeatedAbortFailure() {
+        SQLException lost = new SQLException("connection lost");
+        SQLException rollback = new SQLException("rollback failed");
+        JdbcJobRows rows = new JdbcJobRows(connectionsThatFail(Map.of(
+                "commit", lost, "rollback", rollback, "abort", lost)));
+
+        Throwable thrown = catchThrowable(() -> rows.inExclusiveScope(scope -> null));
+
+        assertThat(thrown).isInstanceOf(JobStoreException.class);
+        assertThat(thrown.getCause()).isSameAs(lost);
+        assertThat(lost.getSuppressed()).containsExactly(rollback);
+    }
+
+    @Test
+    @DisplayName("restoring auto-commit can repeat the commit failure without hiding it")
+    void repeatedRestoreFailure() {
+        SQLException lost = new SQLException("connection lost");
+        JdbcJobRows rows = new JdbcJobRows(connectionsThatFail(Map.of(
+                "commit", lost, "setAutoCommit(true)", lost)));
+
+        Throwable thrown = catchThrowable(() -> rows.inExclusiveScope(scope -> null));
+
+        assertThat(thrown).isInstanceOf(JobStoreException.class);
+        assertThat(thrown.getCause()).isSameAs(lost);
+        assertThat(lost.getSuppressed()).isEmpty();
+    }
+
+    @Test
     @DisplayName("a failed rollback leaves no committed row and the pool can still serve writes")
     void failedRollbackDoesNotCommit() throws SQLException {
         JdbcJobRows rows = new JdbcJobRows(connectionsThatFail("rollback"));
@@ -174,6 +224,14 @@ abstract class JdbcScopeAtomicityTest {
      * The message is the call's name plus " failed".
      */
     private DataSource connectionsThatFail(String... failingCalls) {
+        Map<String, SQLException> failures = new HashMap<>();
+        for (String name : failingCalls) {
+            failures.put(name, new SQLException(name + " failed"));
+        }
+        return connectionsThatFail(failures);
+    }
+
+    private DataSource connectionsThatFail(Map<String, SQLException> failures) {
         DataSource real = dataSource();
         return (DataSource) Proxy.newProxyInstance(
                 DataSource.class.getClassLoader(), new Class<?>[] {DataSource.class},
@@ -189,10 +247,9 @@ abstract class JdbcScopeAtomicityTest {
                                 String name = call.getName().equals("setAutoCommit")
                                         && Boolean.TRUE.equals(callArgs[0])
                                         ? "setAutoCommit(true)" : call.getName();
-                                for (String failing : failingCalls) {
-                                    if (failing.equals(name)) {
-                                        throw new SQLException(name + " failed");
-                                    }
+                                SQLException failure = failures.get(name);
+                                if (failure != null) {
+                                    throw failure;
                                 }
                                 return invoke(connection, call, callArgs);
                             });
