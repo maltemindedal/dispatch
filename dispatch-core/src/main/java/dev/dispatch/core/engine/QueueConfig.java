@@ -37,7 +37,7 @@ public record QueueConfig(
         ClaimRules.validate(workerId, visibilityTimeout);
         Objects.requireNonNull(pollInterval, "pollInterval");
         Objects.requireNonNull(maintenanceInterval, "maintenanceInterval");
-        Objects.requireNonNull(shutdownDrainTimeout, "shutdownDrainTimeout");
+        validateDrainTimeout(shutdownDrainTimeout);
         if (concurrency < 1) {
             throw new IllegalArgumentException("concurrency must be >= 1: " + concurrency);
         }
@@ -53,6 +53,10 @@ public record QueueConfig(
         if (maintenanceInterval.isNegative() || maintenanceInterval.isZero()) {
             throw new IllegalArgumentException("maintenanceInterval must be positive: " + maintenanceInterval);
         }
+    }
+
+    static void validateDrainTimeout(Duration shutdownDrainTimeout) {
+        Objects.requireNonNull(shutdownDrainTimeout, "shutdownDrainTimeout");
         if (shutdownDrainTimeout.isNegative()) {
             throw new IllegalArgumentException("shutdownDrainTimeout must not be negative: " + shutdownDrainTimeout);
         }

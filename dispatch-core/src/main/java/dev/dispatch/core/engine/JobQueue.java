@@ -206,8 +206,11 @@ public final class JobQueue implements AutoCloseable {
      * still running.
      *
      * @return true if every in-flight job finished within the deadline
+     * @throws NullPointerException if the deadline is null
+     * @throws IllegalArgumentException if the deadline is negative
      */
     public boolean shutdown(Duration drainDeadline) {
+        QueueConfig.validateDrainTimeout(drainDeadline);
         lifecycle.lock();
         try {
             maintenance.close();

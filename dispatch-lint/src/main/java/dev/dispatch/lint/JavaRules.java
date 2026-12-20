@@ -317,11 +317,13 @@ final class JavaRules extends TreePathScanner<Void, Void> {
     }
 
     /**
-     * javac synthesizes type trees the author never wrote, for `var` and for implicit lambda
-     * parameters. Those have no source position.
+     * Inferred types for var and lambda parameters can lack a start position. A generated
+     * anonymous constructor parameter can have the opening brace as its start but no end.
      */
     private boolean isWrittenInSource(Tree tree) {
-        return trees.getSourcePositions().getStartPosition(unit, tree) >= 0;
+        var positions = trees.getSourcePositions();
+        long start = positions.getStartPosition(unit, tree);
+        return start >= 0 && positions.getEndPosition(unit, tree) > start;
     }
 
     /**

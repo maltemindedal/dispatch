@@ -190,6 +190,36 @@ class RetryAndDeadLetterTest {
     }
 
     @Test
+    @DisplayName("an error reading a permanent failure message still leaves a dead letter")
+    void errorReadingPermanentFailure() throws Exception {
+        class BrokenFailure extends PermanentJobFailureException {
+            private static final long serialVersionUID = 1L;
+
+            BrokenFailure() {
+                super("unavailable");
+            }
+
+            @Override
+            public String getMessage() {
+                throw new AssertionError("broken diagnostic");
+            }
+        }
+        registry.register("broken", context -> {
+            throw new BrokenFailure();
+        });
+        queue = JobQueue.builder().store(store).registry(registry).clock(clock).build();
+        Job job = queue.submit("broken", "{}");
+
+        assertThat(queue.dispatchOnce().awaitCompletion(Duration.ofSeconds(5))).isTrue();
+
+        Job recorded = store.find(job.id()).orElseThrow();
+        assertThat(recorded.state()).isEqualTo(JobState.DEAD);
+        assertThat(recorded.lastError()).isEqualTo(BrokenFailure.class.getName());
+        assertThat(queue.metrics().deadLettered()).isOne();
+        assertThat(queue.metrics().retriesScheduled()).isZero();
+    }
+
+    @Test
     @DisplayName("a permanent failure skips the retry budget entirely")
     void permanentFailureSkipsRetries() {
         AtomicInteger attempts = new AtomicInteger();

@@ -291,8 +291,11 @@ public final class WorkerPool implements AutoCloseable {
      *
      * @param drainDeadline how long to wait for in-flight jobs before interrupting them
      * @return true if everything drained within the deadline
+     * @throws NullPointerException if the deadline is null
+     * @throws IllegalArgumentException if the deadline is negative
      */
     public boolean shutdown(Duration drainDeadline) {
+        QueueConfig.validateDrainTimeout(drainDeadline);
         BackgroundLoop loop;
         ExecutorService pool;
         lifecycle.lock();

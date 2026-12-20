@@ -86,16 +86,19 @@ final class AttemptRunner {
             // Error included, is never taken for the handler failing.
             if (failure == null) {
                 recordSuccess(job);
-            } else if (failure instanceof PermanentJobFailureException) {
-                // The capped description, as stored: a handler's message can be arbitrarily long.
-                String error = describe(failure);
+                return;
+            }
+
+            // getMessage() is handler code too. Always clear a second interrupt before JDBC.
+            String error = describe(failure);
+            interrupted |= Thread.interrupted();
+            metrics.attemptFailed();
+            if (failure instanceof PermanentJobFailureException) {
                 log.warn("Job {} ({}) failed permanently on attempt {}: {}",
                         job.id(), job.type(), job.attempt(), error);
-                metrics.attemptFailed();
                 recordDeadLetter(job, error);
             } else {
-                metrics.attemptFailed();
-                recordFailure(job, failure);
+                recordFailure(job, failure, error);
             }
         } finally {
             if (interrupted) {
@@ -141,8 +144,7 @@ final class AttemptRunner {
         }
     }
 
-    private void recordFailure(Job job, Throwable failure) {
-        String error = describe(failure);
+    private void recordFailure(Job job, Throwable failure, String error) {
         if (failure instanceof UnknownJobTypeException) {
             // Possibly a rolling deploy where another instance already has the handler, so this
             // is retryable rather than fatal, but it is worth shouting about. Submission-time
@@ -202,7 +204,7 @@ final class AttemptRunner {
         String detail;
         try {
             detail = failure.getMessage();
-        } catch (RuntimeException brokenMessage) {
+        } catch (Throwable brokenMessage) {
             // A handler can override getMessage(). Its own failure must still be recorded.
             detail = null;
         }

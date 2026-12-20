@@ -1,6 +1,7 @@
 package dev.dispatch.core.engine;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import dev.dispatch.core.handler.InMemoryJobHandlerRegistry;
@@ -55,6 +56,23 @@ class GracefulShutdownTest {
                         .build())
                 .build()
                 .start();
+    }
+
+    @Test
+    @DisplayName("invalid drain deadlines leave both the sweeper and dispatcher running")
+    void invalidDeadlinesKeepQueueRunning() {
+        registry.register("noop", context -> { });
+        try (JobQueue queue = startQueue(1)) {
+            assertThatThrownBy(() -> queue.shutdown(null)).isInstanceOf(NullPointerException.class);
+            assertThat(queue.isRunning()).isTrue();
+            assertThatThrownBy(() -> queue.shutdown(Duration.ofNanos(-1)))
+                    .isInstanceOf(IllegalArgumentException.class);
+
+            Job job = queue.submitDelayed("noop", "{}", Duration.ofMinutes(1));
+            clock.advance(Duration.ofMinutes(1));
+            await().atMost(Duration.ofSeconds(5)).untilAsserted(() ->
+                    assertThat(queue.find(job.id()).orElseThrow().state()).isEqualTo(JobState.COMPLETED));
+        }
     }
 
     @Test

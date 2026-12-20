@@ -1,6 +1,7 @@
 package dev.dispatch.core.engine;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import dev.dispatch.core.handler.InMemoryJobHandlerRegistry;
@@ -50,6 +51,20 @@ class WorkerPoolShutdownTest {
                         .pollInterval(Duration.ofMillis(20))
                         .build(),
                 new QueueMetrics(), clock);
+    }
+
+    @Test
+    @DisplayName("invalid drain deadlines leave a new pool free to start")
+    void invalidDeadlineBeforeStart() {
+        try {
+            assertThatThrownBy(() -> pool.shutdown(Duration.ofNanos(-1)))
+                    .isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> pool.shutdown(null)).isInstanceOf(NullPointerException.class);
+            pool.start();
+            assertThat(pool.isRunning()).isTrue();
+        } finally {
+            pool.close();
+        }
     }
 
     @Test

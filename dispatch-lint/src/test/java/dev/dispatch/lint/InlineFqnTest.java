@@ -52,6 +52,20 @@ class InlineFqnTest {
     }
 
     @Test
+    @DisplayName("checks the anonymous class body but ignores its generated constructor parameters")
+    void anonymousConstructor() {
+        assertThat(Fixture.compile(root, "Anonymous.java", """
+                class Anonymous {
+                    Exception failure = new Exception("unavailable") {
+                        java.lang.String detail;
+                    };
+                }
+                """)).containsExactly(
+                "3:18: [inline-fqn] java.lang.String is written inline. Add `import java.lang.String;`"
+                        + " and use the simple name (AGENTS.md, Engine code).");
+    }
+
+    @Test
     @DisplayName("reports in every top-level type of a file")
     void reportsInEveryTopLevelType() {
         assertThat(Fixture.compile(root, "First.java", """

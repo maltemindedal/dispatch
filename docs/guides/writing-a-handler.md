@@ -61,7 +61,8 @@ submissions. See [ADR 0001](../adr/0001-unknown-job-type-policy.md).
 The worker logs a failure description and tries to store it in `lastError`. The description
 fits in 2,000 UTF-16 code units, including the exception name. Truncation keeps surrogate
 pairs intact. A NUL or unpaired surrogate becomes the replacement character (U+FFFD).
-If `getMessage()` throws a runtime exception, the worker uses the exception class name.
+If `getMessage()` throws, the worker uses the exception class name. It clears interrupts
+from the handler or its message while recording the outcome and restores them afterwards.
 
 Clients can read `lastError` even after a later success. Keep secrets and personal data out
 of exception messages and logs.

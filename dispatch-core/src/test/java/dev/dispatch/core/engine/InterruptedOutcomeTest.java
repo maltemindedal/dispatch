@@ -95,6 +95,29 @@ class InterruptedOutcomeTest {
     }
 
     @Test
+    @DisplayName("an interrupt raised while reading the message still records the failure")
+    void interruptedWhileDescribingFailure() throws Exception {
+        registry.register("diagnostic", context -> {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException() {
+                private static final long serialVersionUID = 1L;
+
+                @Override
+                public String getMessage() {
+                    Thread.currentThread().interrupt();
+                    return "interrupted again";
+                }
+            };
+        });
+
+        Job job = runToOutcome("diagnostic");
+
+        assertThat(job.state()).isEqualTo(JobState.FAILED);
+        assertThat(job.lastError()).contains("interrupted again");
+        assertThat(job.lockedBy()).isNull();
+    }
+
+    @Test
     @DisplayName("swallowing the interrupt and returning still records the success")
     void swallowedInterruptStillRecordsTheSuccess() throws Exception {
         registry.register("swallow", context -> Thread.currentThread().interrupt());
