@@ -81,7 +81,12 @@ public record Job(
 
     /** Builds the initial snapshot for a submission: PENDING if due now, SCHEDULED if delayed. */
     public static Job newJob(UUID id, JobSubmission submission, Instant now) {
-        Instant scheduledAt = submission.scheduledAt() == null ? now : deadline(submission.scheduledAt());
+        Instant requested = submission.scheduledAt();
+        Instant scheduledAt = requested == null ? now : deadline(requested);
+        // Rounding must not move an already due job past the current clock reading.
+        if (requested != null && !requested.isAfter(now) && scheduledAt.isAfter(now)) {
+            scheduledAt = now;
+        }
         JobState initial = scheduledAt.isAfter(now) ? JobState.SCHEDULED : JobState.PENDING;
         return new Job(
                 id,

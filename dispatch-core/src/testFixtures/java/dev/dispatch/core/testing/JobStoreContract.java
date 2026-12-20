@@ -219,6 +219,27 @@ public abstract class JobStoreContract {
         }
 
         @Test
+        @DisplayName("a schedule already due within this microsecond needs no sweep")
+        void dueWithinCurrentMicrosecond() {
+            Instant start = now().plusNanos(800);
+            Job zero = store.insert(JobSubmission.delayed("test", "{}", Duration.ZERO, start), start);
+            Job past = store.insert(new JobSubmission("test", "{}", 0, 3, start.minusNanos(1)), start);
+            Job future = store.insert(JobSubmission.delayed("test", "{}", Duration.ofNanos(1), start), start);
+
+            for (Job due : List.of(zero, past)) {
+                assertThat(due.state()).isEqualTo(JobState.PENDING);
+                assertThat(due.scheduledAt()).isEqualTo(now());
+                assertThat(reload(due)).isEqualTo(due);
+            }
+            assertThat(future.state()).isEqualTo(JobState.SCHEDULED);
+            assertThat(future.scheduledAt()).isEqualTo(now().plusNanos(1000));
+            assertThat(store.claim(WORKER, 3, LEASE, start)).extracting(Job::id)
+                    .containsExactlyInAnyOrder(zero.id(), past.id());
+            assertThat(store.promoteDueJobs(start, 1)).isZero();
+            assertThat(store.promoteDueJobs(future.scheduledAt(), 1)).isOne();
+        }
+
+        @Test
         @DisplayName("a fractional microsecond schedule waits for the next whole microsecond")
         void scheduleNeverRoundsEarly() {
             Instant due = now().plusNanos(1000);

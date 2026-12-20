@@ -39,7 +39,9 @@ Both adapters render the same `JobSelection`. They differ in rollback and conten
 
 All stores use whole microseconds. The engine rounds clock readings down for timestamps and
 selection. It rounds requested schedules, lease deadlines and positive retry deadlines up.
-This keeps a database driver from making a job due early. A deadline can move later by up to
+If rounding would push an already due submission into the future, the engine uses the
+current whole microsecond instead. A zero delay therefore needs no sweep.
+Future deadlines never round down. A deadline can move later by up to
 999 nanoseconds. The engine adds durations before rounding. Immediate submissions, manual
 retries, reclaims and zero backoffs stay due at the current clock reading.
 
