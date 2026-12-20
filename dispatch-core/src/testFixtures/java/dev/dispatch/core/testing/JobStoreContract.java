@@ -621,6 +621,25 @@ public abstract class JobStoreContract {
         }
 
         @Test
+        @DisplayName("a retry can reach the last supported microsecond but cannot exceed it")
+        void retryScheduleRange() {
+            insertDue();
+            Job running = store.claim(WORKER, 1, LEASE, now()).getFirst();
+            Lease lease = running.lease();
+            Duration remaining = Duration.between(now(), JobSubmission.LATEST_SCHEDULED_AT);
+
+            for (Duration delay : List.of(remaining.plusNanos(1), Duration.ofSeconds(Long.MAX_VALUE))) {
+                assertThatThrownBy(() -> store.fail(lease, "error", RetryPolicy.fixed(delay), now()))
+                        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("scheduledAt");
+                assertThat(reload(running)).isEqualTo(running);
+            }
+
+            Job failed = store.fail(lease, "error", RetryPolicy.fixed(remaining), now()).orElseThrow();
+            assertThat(failed.scheduledAt()).isEqualTo(JobSubmission.LATEST_SCHEDULED_AT);
+            assertThat(reload(running)).isEqualTo(failed);
+        }
+
+        @Test
         @DisplayName("fail parks the job in FAILED until its backoff elapses")
         void failParksJob() {
             insertDue();

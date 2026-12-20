@@ -257,7 +257,8 @@ public record Job(
             return deadLettered(error, now);
         }
         Duration delay = RetryRules.requireDelay("backoff", retryPolicy.backoffAfter(attempt));
-        return failedWithRetryAt(delay.isZero() ? now : deadline(now.plus(delay)), error, now);
+        Instant retryAt = delay.isZero() ? now : deadline(JobSubmission.scheduleAfter(now, delay));
+        return failedWithRetryAt(retryAt, error, now);
     }
 
     /** SCHEDULED/FAILED -> PENDING: the delay or backoff elapsed and the job is claimable again. */

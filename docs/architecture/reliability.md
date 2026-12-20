@@ -116,7 +116,9 @@ on the fourth attempt.
 Retry delays must be nonnegative. A zero delay makes the retry due at the next sweep.
 A fixed policy rejects a null or negative delay on construction. If a custom policy
 returns either, the store rejects the write and leaves the lease intact. The worker
-logs the failure and the sweep can reclaim the job after expiry.
+logs the failure and the sweep can reclaim the job after expiry. Delayed submissions and
+retries share the same four-digit year range for `scheduledAt`. A backoff that exceeds
+the last microsecond of year 9999 also leaves the lease intact.
 
 The default policy uses this formula for exponential backoff with jitter.
 

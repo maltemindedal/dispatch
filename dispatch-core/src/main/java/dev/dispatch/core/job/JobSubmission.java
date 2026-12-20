@@ -1,6 +1,7 @@
 package dev.dispatch.core.job;
 
 import dev.dispatch.core.internal.JobText;
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 
@@ -44,6 +45,9 @@ public record JobSubmission(
     /** The latest {@code scheduledAt} accepted: the last whole microsecond of year 9999. */
     public static final Instant LATEST_SCHEDULED_AT = Instant.parse("9999-12-31T23:59:59.999999Z");
 
+    private static final String SCHEDULE_RANGE = "scheduledAt must be between "
+            + EARLIEST_SCHEDULED_AT + " and " + LATEST_SCHEDULED_AT;
+
     public JobSubmission {
         JobText.requireName("type", type);
         JobText.requireStorable("payload", payload);
@@ -53,10 +57,24 @@ public record JobSubmission(
         if (maxRetries > MAX_RETRIES) {
             throw new IllegalArgumentException("maxRetries must be at most " + MAX_RETRIES);
         }
-        if (scheduledAt != null && (scheduledAt.isBefore(EARLIEST_SCHEDULED_AT)
-                || scheduledAt.isAfter(LATEST_SCHEDULED_AT))) {
-            throw new IllegalArgumentException("scheduledAt must be between "
-                    + EARLIEST_SCHEDULED_AT + " and " + LATEST_SCHEDULED_AT + ": " + scheduledAt);
+        if (scheduledAt != null) {
+            requireSchedule(scheduledAt);
+        }
+    }
+
+    private static Instant requireSchedule(Instant scheduledAt) {
+        if (scheduledAt.isBefore(EARLIEST_SCHEDULED_AT) || scheduledAt.isAfter(LATEST_SCHEDULED_AT)) {
+            throw new IllegalArgumentException(SCHEDULE_RANGE + ": " + scheduledAt);
+        }
+        return scheduledAt;
+    }
+
+    /** Delayed submissions and retries share the same stored timestamp range. */
+    static Instant scheduleAfter(Instant now, Duration delay) {
+        try {
+            return requireSchedule(now.plus(delay));
+        } catch (DateTimeException | ArithmeticException overflow) {
+            throw new IllegalArgumentException(SCHEDULE_RANGE + ": delay " + delay + " from " + now, overflow);
         }
     }
 
@@ -67,6 +85,6 @@ public record JobSubmission(
 
     /** Run no earlier than {@code delay} from now. */
     public static JobSubmission delayed(String type, String payload, Duration delay, Instant now) {
-        return new JobSubmission(type, payload, DEFAULT_PRIORITY, DEFAULT_MAX_RETRIES, now.plus(delay));
+        return new JobSubmission(type, payload, DEFAULT_PRIORITY, DEFAULT_MAX_RETRIES, scheduleAfter(now, delay));
     }
 }
