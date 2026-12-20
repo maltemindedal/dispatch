@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
@@ -87,7 +88,7 @@ public final class InMemoryJobRows implements JobRows {
         }
 
         @Override
-        public List<Job> list(JobFilter filter) {
+        public void list(JobFilter filter, Consumer<Job> visitor) {
             Stream<Job> stream = jobs.values().stream();
             if (filter.state() != null) {
                 stream = stream.filter(job -> job.state() == filter.state());
@@ -95,11 +96,11 @@ public final class InMemoryJobRows implements JobRows {
             if (filter.type() != null) {
                 stream = stream.filter(job -> job.type().equals(filter.type()));
             }
-            return stream
+            stream
                     .sorted(JobSelection.comparatorFor(JobSelection.LISTING_ORDER))
                     .skip(filter.offset())
                     .limit(filter.limit())
-                    .toList();
+                    .forEachOrdered(visitor);
         }
 
         @Override

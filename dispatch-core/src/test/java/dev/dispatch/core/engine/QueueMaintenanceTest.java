@@ -22,6 +22,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -84,8 +85,8 @@ class QueueMaintenanceTest {
                 }
 
                 @Override
-                public List<Job> list(JobFilter filter) {
-                    return scope.list(filter);
+                public void list(JobFilter filter, Consumer<Job> visitor) {
+                    scope.list(filter, visitor);
                 }
 
                 @Override

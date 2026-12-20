@@ -51,9 +51,8 @@ the proposed order of work.
    access. The `dev` profile can also serve the H2 web console at `/h2-console`, but only
    when started with `DISPATCH_H2_CONSOLE=true`; it is meant for local use only, so leave it off
    (and use the `postgres` profile) for anything that is not on your own machine. `POST /jobs` bodies are capped
-   (`dispatch.max-payload-bytes`, 1 MiB), but `GET /jobs` is not bounded by payload size: it returns
-   up to 1000 rows with their full payloads, so a deployment that stores large payloads should ask
-   for a small `limit`.
+   (`dispatch.max-payload-bytes`, 1 MiB). Listings also have a
+   [page budget](#payload-size-and-memory).
 8. **`GET /stats` counters are per-process** and reset on restart. Cluster-wide throughput
    numbers would need to come from the database or a metrics backend.
 
@@ -69,8 +68,14 @@ row locks. An operator decision uses `Scope.byId` to wait for the row.
 
 ## Payload size and memory
 
-The HTTP limit applies to a single incoming request. JDBC loads full rows for listings and for
-maintenance. At nearly 1 MiB per payload, a 500-row sweep can read about 500 MiB of payloads
-before driver and object overhead. A 1000-row listing can read about twice that much.
-These are estimates of data volume. Measure heap use with realistic payloads and concurrent
-requests. Start with a small page size and a small `dispatch.maintenance-batch-size`.
+The HTTP input limit applies to a single incoming request. JDBC omits payloads from promotion
+and reclaim. Claims still read the full payload for each handler. Ordinary worker errors are
+truncated to 2,000 characters, but the store can hold larger errors from other writers.
+
+A [listing](../reference/api.md#get-jobs) has a separate budget for stored payload and error
+text. The store checks each row before adding it. JDBC requests eight rows per fetch so a
+PostgreSQL cursor can stop early. Fetch size is a driver hint. H2 can buffer more.
+
+This bounds the text collected per page. Heap use also depends on individual row size,
+driver buffers, the shape of the JSON trees and concurrent requests. Use small pages for
+large jobs. Measure heap use with realistic payloads before raising limits.

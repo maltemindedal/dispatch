@@ -10,6 +10,7 @@ import dev.dispatch.core.store.memory.InMemoryJobRows;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -106,8 +107,37 @@ public final class JobStore implements AutoCloseable {
         return rows.inExclusiveScope(scope -> scope.read(id));
     }
 
+    /**
+     * @throws IllegalArgumentException if the page exceeds 8,388,608 UTF-16 code units of
+     *         payload and error text combined
+     */
     public List<Job> list(JobFilter filter) {
-        return rows.inExclusiveScope(scope -> scope.list(filter));
+        return rows.inExclusiveScope(scope -> {
+            Page page = new Page();
+            scope.list(filter, page::add);
+            return List.copyOf(page.jobs);
+        });
+    }
+
+    /** Check the budget while reading, before the next row or any JSON trees are collected. */
+    private static final class Page {
+        private static final int MAX_TEXT_UNITS = 8 * 1024 * 1024;
+        private final List<Job> jobs = new ArrayList<>();
+        private long units;
+
+        private void add(Job job) {
+            if (job.payload() != null) {
+                units += job.payload().length();
+            }
+            if (job.lastError() != null) {
+                units += job.lastError().length();
+            }
+            if (units > MAX_TEXT_UNITS) {
+                throw new IllegalArgumentException(
+                        "Page exceeds the payload and error text budget. Request a smaller limit.");
+            }
+            jobs.add(job);
+        }
     }
 
     /** Current queue depth per state. Every state is present; states with no rows map to zero. */

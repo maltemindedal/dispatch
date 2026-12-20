@@ -1,6 +1,7 @@
 package dev.dispatch.postgres;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import com.zaxxer.hikari.HikariDataSource;
@@ -14,6 +15,10 @@ import dev.dispatch.core.job.JobSubmission;
 import dev.dispatch.core.retry.RetryPolicy;
 import dev.dispatch.core.store.JobSelection;
 import dev.dispatch.core.store.JobStore;
+import dev.dispatch.core.store.JobStoreException;
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
@@ -32,6 +37,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.postgresql.ds.PGSimpleDataSource;
+import org.slf4j.LoggerFactory;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -40,8 +48,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * The test this whole design exists to pass: two application instances, one database, and no job
  * ever processed twice.
  *
- * <p>The two instances are separate inside one JVM. Each has its own connection pool,
- * their own stores, their own worker ids, their own dispatchers and sweepers. The only thing they
+ * <p>Except for the crash test, the two instances run inside one JVM. Each has its own connection
+ * pool, store, worker id, dispatcher and sweeper. The only thing they
  * share is the {@code jobs} table, which is exactly the production arrangement: two containers
  * behind a load balancer, one PostgreSQL.
  *
@@ -243,6 +251,91 @@ class ConcurrentInstancesIntegrationTest {
                         WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0
                         """)) {
             return result.next();
+        }
+    }
+
+    @Test
+    @DisplayName("a worker killed inside its handler leaves a committed lease for a restarted worker")
+    void workerCrash(@TempDir Path directory) throws Exception {
+        Job submitted;
+        try (var pool = PostgresTestSupport.pool(POSTGRES, 1)) {
+            submitted = JobStore.over(new JdbcJobRows(pool))
+                    .insert(JobSubmission.of("shared-work", "{}"), Instant.EPOCH);
+        }
+
+        // Gradle runs tests in its own class loader. Pass just the child JVM's dependencies.
+        List<String> paths = new ArrayList<>();
+        for (Class<?> type : List.of(CrashWorker.class, JdbcJobRows.class, JobStore.class,
+                PGSimpleDataSource.class, LoggerFactory.class)) {
+            paths.add(Path.of(type.getProtectionDomain().getCodeSource().getLocation().toURI()).toString());
+        }
+        Path started = directory.resolve("started");
+        ProcessBuilder builder = new ProcessBuilder(
+                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-cp", String.join(File.pathSeparator, paths), CrashWorker.class.getName(),
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), started.toString());
+        builder.environment().put("TEST_DATABASE_PASSWORD", POSTGRES.getPassword());
+        Path log = directory.resolve("worker.log");
+        Process worker = builder.redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        try {
+            await().atMost(Duration.ofSeconds(30)).until(() -> Files.exists(started) || !worker.isAlive());
+            if (!worker.isAlive()) {
+                throw new AssertionError("Worker exited before the crash: " + Files.readString(log));
+            }
+        } finally {
+            worker.destroyForcibly();
+            assertThat(worker.waitFor(10, TimeUnit.SECONDS)).isTrue();
+        }
+
+        try (var pool = PostgresTestSupport.pool(POSTGRES, 2)) {
+            JobSchema.initialize(pool);
+            JobStore store = JobStore.over(new JdbcJobRows(pool));
+            Job orphan = store.find(submitted.id()).orElseThrow();
+            assertThat(orphan.state()).isEqualTo(JobState.RUNNING);
+            assertThat(orphan.attempt()).isOne();
+            Instant expiry = orphan.lockedUntil();
+            assertThat(store.reclaimExpiredLeases(expiry.minusNanos(1), 1).reclaimed()).isZero();
+            assertThat(store.reclaimExpiredLeases(expiry, 1).reclaimed()).isOne();
+            Job next = store.claim("restarted", 1, Duration.ofMinutes(1), expiry).getFirst();
+            assertThat(next.attempt()).isEqualTo(2);
+            assertThat(next.leaseId()).isNotEqualTo(orphan.leaseId());
+            assertThat(store.complete(orphan.lease(), expiry)).isEmpty();
+            assertThat(store.complete(next.lease(), expiry).orElseThrow().state()).isEqualTo(JobState.COMPLETED);
+            assertThat(store.find(submitted.id()).orElseThrow().state()).isEqualTo(JobState.COMPLETED);
+        }
+    }
+
+    @Test
+    @DisplayName("losing the database session before commit rolls back and the pool replaces the connection")
+    void databaseSessionLost() throws SQLException {
+        try (var pool = PostgresTestSupport.pool(POSTGRES, 1);
+                var control = PostgresTestSupport.pool(POSTGRES, 1);
+                var admin = control.getConnection();
+                var terminate = admin.prepareStatement("SELECT pg_terminate_backend(?, 5000)")) {
+            // The one-connection pool gives the transaction the session we just identified.
+            try (var connection = pool.getConnection();
+                    var query = connection.createStatement();
+                    var result = query.executeQuery("SELECT pg_backend_pid()")) {
+                assertThat(result.next()).isTrue();
+                terminate.setInt(1, result.getInt(1));
+            }
+            JdbcJobRows rows = new JdbcJobRows(pool);
+            Job job = Job.newJob(UUID.randomUUID(), JobSubmission.of("shared-work", "{}"), Instant.EPOCH);
+            assertThatThrownBy(() -> rows.inExclusiveScope(scope -> {
+                scope.insert(job);
+                try (var result = terminate.executeQuery()) {
+                    assertThat(result.next()).isTrue();
+                    assertThat(result.getBoolean(1)).isTrue();
+                } catch (SQLException failure) {
+                    throw new AssertionError(failure);
+                }
+                return null;
+            })).isInstanceOf(JobStoreException.class).hasCauseInstanceOf(SQLException.class);
+
+            JobStore store = JobStore.over(rows, job::id);
+            assertThat(store.find(job.id())).isEmpty();
+            store.insert(JobSubmission.of("shared-work", "{}"), Instant.EPOCH);
+            assertThat(store.find(job.id())).contains(job);
         }
     }
 

@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import javax.sql.DataSource;
@@ -70,10 +71,15 @@ import javax.sql.DataSource;
  */
 public final class JdbcJobRows implements JobRows {
 
-    /** Every column this adapter reads and writes; {@link JobSchema} checks the table has them. */
-    static final String COLUMNS =
-            "id, type, payload, priority, max_retries, attempt, state, scheduled_at, "
+    private static final String OTHER_COLUMNS =
+            "priority, max_retries, attempt, state, scheduled_at, "
             + "created_at, updated_at, locked_until, locked_by, lease_id, last_error";
+
+    /** Every column this adapter reads and writes. JobSchema checks the table has them. */
+    static final String COLUMNS = "id, type, payload, " + OTHER_COLUMNS;
+
+    // UPDATE_SQL never writes the payload. Keep it out of maintenance result sets.
+    private static final String SWEEP_COLUMNS = "id, type, NULL AS payload, " + OTHER_COLUMNS;
 
     private static final String INSERT_SQL =
             "INSERT INTO jobs (" + COLUMNS + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
@@ -221,7 +227,8 @@ public final class JdbcJobRows implements JobRows {
             String states = selection.states().stream()
                     .map(state -> "'" + state.name() + "'")
                     .collect(Collectors.joining(", "));
-            String sql = "SELECT " + COLUMNS + " FROM jobs"
+            String columns = selection.needsPayload() ? COLUMNS : SWEEP_COLUMNS;
+            String sql = "SELECT " + columns + " FROM jobs"
                     + " WHERE state IN (" + states + ") AND " + columnOf(selection.dueBy()) + " <= ?"
                     + orderByClause(selection.ordering())
                     + " LIMIT ?"
@@ -276,7 +283,7 @@ public final class JdbcJobRows implements JobRows {
         }
 
         @Override
-        public List<Job> list(JobFilter filter) {
+        public void list(JobFilter filter, Consumer<Job> visitor) {
             StringBuilder sql = new StringBuilder("SELECT ").append(COLUMNS).append(" FROM jobs");
             List<Object> parameters = new ArrayList<>();
             if (filter.state() != null) {
@@ -292,15 +299,16 @@ public final class JdbcJobRows implements JobRows {
             parameters.add(filter.offset());
 
             try (PreparedStatement statement = connection.prepareStatement(sql.toString())) {
+                // In this transaction PostgreSQL can fetch a few rows at a time. Its default
+                // would buffer every payload before the visitor could refuse a large page.
+                statement.setFetchSize(8);
                 for (int i = 0; i < parameters.size(); i++) {
                     statement.setObject(i + 1, parameters.get(i));
                 }
                 try (ResultSet resultSet = statement.executeQuery()) {
-                    List<Job> jobs = new ArrayList<>();
                     while (resultSet.next()) {
-                        jobs.add(mapRow(resultSet));
+                        visitor.accept(mapRow(resultSet));
                     }
-                    return List.copyOf(jobs);
                 }
             } catch (SQLException e) {
                 throw failure(e);

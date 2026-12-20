@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -76,8 +77,8 @@ class RecordingErrorTest {
                 }
 
                 @Override
-                public List<Job> list(JobFilter filter) {
-                    return scope.list(filter);
+                public void list(JobFilter filter, Consumer<Job> visitor) {
+                    scope.list(filter, visitor);
                 }
 
                 @Override

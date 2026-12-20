@@ -85,8 +85,13 @@ curl 'localhost:8080/jobs?status=DEAD&limit=20'
 | `limit` | `100` | Page size, 1–1000. |
 | `offset` | `0` | Rows to skip. |
 
-Out-of-range values are a `400`. Returns a JSON array of [jobs](#the-job-resource) with full
-payloads. Keep `limit` small for large jobs. The row limit does not bound the response in bytes.
+Out-of-range values return `400`. A successful response is an array of [jobs](#the-job-resource)
+with full payloads. The page can contain up to 8,388,608 UTF-16 code units of stored payload
+and `lastError` text combined. This is the sum of the Java string lengths after paging.
+If the page exceeds that budget, the whole request returns `400` with the detail
+`Page exceeds the payload and error text budget. Request a smaller limit.`
+Try a smaller `limit` or read an individual job by ID. The budget does not apply to
+`GET /jobs/{id}`.
 
 ## POST /jobs/{id}/retry
 

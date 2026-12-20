@@ -1,6 +1,7 @@
 package dev.dispatch.core.testing;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.dispatch.core.job.Job;
 import dev.dispatch.core.job.JobActionResult;
@@ -82,6 +83,12 @@ public abstract class JobStoreContract {
 
     protected Job reload(Job job) {
         return store.find(job.id()).orElseThrow(() -> new AssertionError("job vanished: " + job.id()));
+    }
+
+    @Test
+    @DisplayName("generated two-attempt histories agree with the lifecycle model after every step")
+    void lifecycleHistories() {
+        LifecycleModel.check(store);
     }
 
     // ------------------------------------------------------------------ insert
@@ -833,6 +840,27 @@ public abstract class JobStoreContract {
                     .as("every state is present, zero-filled")
                     .hasSize(JobState.values().length);
             assertThat(running.id()).isNotNull();
+        }
+
+        @Test
+        @DisplayName("a listing admits the exact text budget and refuses an oversized page without truncation")
+        void listTextBudget() {
+            String payload = "x".repeat(1024 * 1024);
+            for (int i = 0; i < 8; i++) {
+                store.insert(JobSubmission.of("large", payload), now());
+            }
+            assertThat(store.list(JobFilter.all())).hasSize(8);
+            Job extra = store.insert(JobSubmission.of("small", "1"), now().plusSeconds(1));
+            assertThatThrownBy(() -> store.list(JobFilter.all()))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("smaller limit");
+            assertThat(store.list(JobFilter.all().withOffset(1))).hasSize(8);
+            assertThat(store.list(JobFilter.byType("small"))).containsExactly(extra);
+            assertThat(reload(extra)).isEqualTo(extra);
+
+            Lease lease = store.claim(WORKER, 1, LEASE, now()).getFirst().lease();
+            store.deadLetter(lease, "x", now()).orElseThrow();
+            assertThatThrownBy(() -> store.list(JobFilter.byType("large")))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("smaller limit");
         }
 
         @Test

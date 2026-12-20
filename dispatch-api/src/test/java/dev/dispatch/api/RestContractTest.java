@@ -324,6 +324,18 @@ class RestContractTest {
     }
 
     @Test
+    @DisplayName("GET /jobs refuses a page over the text budget before returning any rows")
+    void oversizedPage() {
+        String payload = "\"" + "a".repeat(1024 * 1024) + "\"";
+        for (int i = 0; i < 8; i++) {
+            store.insert(new JobSubmission("send-email", payload, 0, 0, Instant.parse(FUTURE)), clock.instant());
+        }
+        assertProblem(get("/jobs"), 400, "Invalid request",
+                "Page exceeds the payload and error text budget. Request a smaller limit.", "/jobs");
+        assertThat(get("/jobs?limit=1").status()).isEqualTo(200);
+    }
+
+    @Test
     @DisplayName("GET /jobs rejects bad parameters with problem+json")
     void listRejectsBadParameters() {
         assertProblem(get("/jobs?status=BOGUS"), 400, "Invalid request",
