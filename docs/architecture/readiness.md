@@ -69,6 +69,12 @@ The tests use a controlled clock and the lease from the claim.
 - After a manual retry, the same worker can claim attempt 1 again. The old lease fails
   every outcome write.
 
+`ConcurrentInstancesIntegrationTest` also stops a separate worker JVM inside a handler.
+After opening a new pool it checks that the committed claim survives, a sweep waits for
+expiry and the old lease cannot complete the next attempt. A separate test disconnects
+a PostgreSQL session after an insert and before commit. The pool must recover and the
+row must be absent. Neither test simulates losing the database or restoring a backup.
+
 A bounded model of one job with zero or one retry and one manual retry found a stale
 completion when the lease ID check was removed. It assumed atomic row actions. It cannot
 establish JDBC atomicity or guarantee progress. Recovery requires successful sweeps, available

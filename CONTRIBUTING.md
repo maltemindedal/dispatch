@@ -116,7 +116,10 @@ These tests cover the main contracts and execution paths:
 - **`ConcurrentInstancesIntegrationTest`** (`dispatch-postgres`): two engine instances with
   separate connection pools against one containerised PostgreSQL, 300 jobs, asserting every job
   executed exactly once, that both instances did work, and that a job orphaned by a "crashed"
-  instance is recovered by its peer.
+  instance is recovered by its peer. Two more tests use the same private container.
+  `workerCrash` stops a child JVM inside its handler and opens a fresh pool to recover the job.
+  `databaseSessionLost` ends a test database session before commit and checks rollback and
+  connection replacement.
 - **`PriorityOrderingTest`**, **`DispatchCycleTest`** (`dispatch-core`): never start a
   dispatcher. They call `JobQueue.dispatchOnce()`, which runs one claim-and-dispatch cycle on the
   calling thread and returns what it claimed, then `awaitCompletion` on that batch. Assertions land
