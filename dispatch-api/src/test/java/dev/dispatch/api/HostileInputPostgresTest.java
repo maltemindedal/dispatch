@@ -85,10 +85,6 @@ class HostileInputPostgresTest {
     private static final List<String> INTERNAL_NAMES =
             List.of("dev.dispatch", "tools.jackson", "org.springframework");
 
-    /** What RestContractTest pins as the {@code ?status=} detail; see decisions on the contract. */
-    private static final String PINNED_STATUS_DETAIL =
-            "No enum constant dev.dispatch.core.job.JobState.";
-
     /** JSON fragments, one per hostile value, for a body field. */
     private static final Map<String, String> JSON_VALUES = jsonValues();
 
@@ -107,13 +103,6 @@ class HostileInputPostgresTest {
             Map.entry("word", "nope"),
             Map.entry("traversal", "..%2F..%2Fstats"),
             Map.entry("sql", "%27%20OR%201%3D1--"));
-
-    /**
-     * A payload of {@code 1e400} is stored as the string {@code "Infinity"}: Jackson reads the
-     * number as an infinite double and writes it back quoted. It is reported, not yet fixed, so
-     * this one case skips the payload comparison and keeps every other check.
-     */
-    private static final String OPEN_PAYLOAD_FINDING = "POST /jobs payload = 1e400";
 
     private static final JsonMapper CLIENT_MAPPER = JsonMapper.builder().build();
     private static final HttpClient HTTP = HttpClient.newHttpClient();
@@ -205,8 +194,7 @@ class HostileInputPostgresTest {
                 if (!query.isEmpty()) {
                     path += "?" + String.join("&", query);
                 }
-                send(verb + " " + target.name() + " = " + label, verb, path, contentType, body,
-                        "status".equals(target.name()));
+                send(verb + " " + target.name() + " = " + label, verb, path, contentType, body);
             });
         }
     }
@@ -283,11 +271,6 @@ class HostileInputPostgresTest {
     }
 
     private void send(String label, String verb, String path, String contentType, String body) {
-        send(label, verb, path, contentType, body, false);
-    }
-
-    private void send(String label, String verb, String path, String contentType, String body,
-            boolean statusDetailAllowed) {
         BodyPublisher publisher = body == null
                 ? BodyPublishers.noBody()
                 : BodyPublishers.ofString(body, StandardCharsets.UTF_8);
@@ -305,9 +288,6 @@ class HostileInputPostgresTest {
         }
         int status = response.statusCode();
         String text = response.body();
-        if (statusDetailAllowed && status == 400) {
-            text = text.replace(PINNED_STATUS_DETAIL, "");
-        }
         if (status >= 500) {
             failures.add(label + ": status " + status + " " + abbreviate(text));
         }
@@ -338,7 +318,7 @@ class HostileInputPostgresTest {
                             + " after the 201 said " + createdJob.path(field));
                 }
             }
-            if (!label.equals(OPEN_PAYLOAD_FINDING) && !job.path("payload").equals(expected)) {
+            if (!job.path("payload").equals(expected)) {
                 failures.add(label + ": payload read back as " + describe(job.path("payload"))
                         + " but was sent as " + describe(expected));
             }

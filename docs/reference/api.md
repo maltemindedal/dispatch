@@ -44,8 +44,11 @@ can create a second job. A `201` confirms submission. See
 | `maxRetries` | integer ≥ 0 | no | Retries beyond the first attempt. Default `3`. |
 | `scheduledAt` | ISO-8601 instant | no | Requested due time. All stores round up to a whole microsecond. Omit to run as soon as possible. A future instant submits the job as `SCHEDULED`. Must lie between `0001-01-01T00:00:00Z` and `9999-12-31T23:59:59.999999Z`; anything outside is a `400`. |
 
-Do not rely on the original JSON bytes or arbitrary numeric precision. In particular, a payload
-of `1e400` currently reads back as the string `"Infinity"`. For a schedule shared across instances,
+Floating-point payload numbers use double precision. Values can round or underflow to zero.
+Overflow such as `1e400` anywhere in the payload returns `400` with the detail
+`Payload numbers must be finite`. Send exact decimals as strings.
+
+For a schedule shared across instances,
 [synchronize clocks](../guides/running-multiple-instances.md#keep-the-clocks-in-sync).
 
 **Responses**
@@ -192,7 +195,11 @@ Problem documents per RFC 9457, `Content-Type: application/problem+json`:
 }
 ```
 
-Validation failures (`400`) also carry an `errors` object mapping field names to messages. A
+When a query or path parameter cannot be converted, the detail names the parameter.
+For example, an unknown `status` returns `400` with `Invalid value for parameter status`.
+This also applies to malformed `id`, `limit` and `offset` values.
+
+Field validation failures (`400`) also carry an `errors` object mapping field names to messages. A
 request body the server cannot read at all is a `400` with the title `Invalid request` and the fixed
 detail `The request body is missing or is not valid JSON of the expected shape`; what exactly was
 wrong is in the server's debug log. When the job store itself fails (a lost database connection, an

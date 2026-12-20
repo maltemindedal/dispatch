@@ -42,6 +42,10 @@ The assessed jar included Tomcat 11.0.29. The updated Spring Boot platform suppl
 [Tomcat 11.0.30](https://tomcat.apache.org/security-11.html) without separate constraints.
 Check the runtime classpath and packaged jars against advisories on each upgrade.
 
+The API rejects floating-point overflow in payloads and names the public parameter on
+conversion errors. `HostileInputPostgresTest` checks these cases without exceptions.
+See [payload limits](../reference/api.md#post-jobs).
+
 ## Time precision
 
 All three stores use whole microseconds. The shared contract checks schedule, lease and retry
@@ -51,7 +55,6 @@ boundaries, including a sweep one nanosecond early. See [timing](reliability.md#
 
 | Priority | Risk | Proposed acceptance check |
 | --- | --- | --- |
-| Medium | HTTP fidelity | Reject unsupported numbers or preserve their values. Replace internal enum names with public errors. Remove the corresponding exceptions in `HostileInputPostgresTest`. |
 | Medium | Misleading counters | Cover a last lease expiry in `StatsContractTest`. Decide whether `deadLettered` should include it. |
 
 ### Exercise the failure windows

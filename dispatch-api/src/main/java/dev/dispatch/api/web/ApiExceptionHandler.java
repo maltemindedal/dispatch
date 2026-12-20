@@ -17,6 +17,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import tools.jackson.core.exc.StreamConstraintsException;
 
 /**
@@ -124,7 +125,13 @@ public class ApiExceptionHandler {
         return false;
     }
 
-    /** Covers bad query parameters too. An unrecognised {@code ?status=} lands here. */
+    /** Conversion errors can name internal classes. Only the parameter name is public. */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    ProblemDetail handleTypeMismatch(MethodArgumentTypeMismatchException e, HttpServletRequest request) {
+        return problem(request, HttpStatus.BAD_REQUEST, "Invalid request",
+                "Invalid value for parameter " + e.getName());
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     ProblemDetail handleIllegalArgument(IllegalArgumentException e, HttpServletRequest request) {
         return problem(request, HttpStatus.BAD_REQUEST, "Invalid request", e.getMessage());
