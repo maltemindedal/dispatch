@@ -10,22 +10,8 @@ dependencies {
     // version, so a version the catalog or another module asks for still wins when it is higher.
     implementation(platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES))
 
-    // Tomcat and Jackson are pinned above what the Boot 4.2.0 BOM manages (Tomcat 11.0.27,
-    // Jackson 3.1.8). The pins went in when the Boot 4.1.1 BOM managed versions with published
-    // advisories that a newer patch release fixed:
-    //   Tomcat 11.0.24 -> 11.0.26: GHSA-9xv2-5v5q-p794, GHSA-gcx9-497g-6cp6, GHSA-h3x4-894j-xpx5
-    //   tools.jackson jackson-databind 3.1.5 -> 3.1.7: GHSA-gx83-3vf8-gh7j, GHSA-q4xh-88c3-wmh7,
-    //     GHSA-wjgm-6hv5-3cvf
-    // The Boot 4.2.0 BOM now manages fixed versions of both. The pins stay so the app keeps the
-    // newer releases. Gradle keeps the higher of a pin and the BOM's version, so a stale pin
-    // cannot hold anything back.
+    // Keep Jackson on the newer minor. The Boot platform supplies all embedded Tomcat versions.
     implementation(platform(rootProject.libs.jackson.bom))
-    constraints {
-        val tomcat = rootProject.libs.versions.tomcat.get()
-        implementation("org.apache.tomcat.embed:tomcat-embed-core:$tomcat")
-        implementation("org.apache.tomcat.embed:tomcat-embed-el:$tomcat")
-        implementation("org.apache.tomcat.embed:tomcat-embed-websocket:$tomcat")
-    }
 
     implementation(project(":dispatch-core"))
     implementation(project(":dispatch-postgres"))
@@ -47,4 +33,10 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-resttestclient")
     testImplementation(rootProject.libs.testcontainers.junit)
     testImplementation(rootProject.libs.testcontainers.postgresql)
+}
+
+tasks.test {
+    // ConfigurationDocTableTest reads this table even when no Java or YAML changed.
+    inputs.file(rootProject.file("docs/reference/configuration.md"))
+        .withPropertyName("configurationDoc")
 }

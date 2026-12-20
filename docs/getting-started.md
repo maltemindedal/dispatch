@@ -5,8 +5,7 @@ PostgreSQL. Allow about ten minutes.
 
 ## Prerequisites
 
-- **A JDK.** Any recent one works. The build declares a Java 21 toolchain, and the
-  [foojay resolver](../settings.gradle.kts) downloads one automatically if you don't have it.
+- **JDK 21** on your path. Gradle can download a missing toolchain once a JVM starts the wrapper.
 - **Docker**, only for the PostgreSQL section and the integration tests. The H2 path needs none.
 
 ## 1. Run the application
@@ -15,6 +14,7 @@ PostgreSQL. Allow about ten minutes.
 ./gradlew :dispatch-api:bootRun
 ```
 
+The API has no authentication. Keep the loopback default and use synthetic data.
 This starts Spring Boot on `http://localhost:8080` with the default `dev` profile. The application
 uses an in-memory H2 database and creates its schema at startup. There is no migration step or
 other setup.
@@ -112,7 +112,7 @@ now survives restarts, and multiple app instances can share it.
 
 ## Where next
 
-- Two processes sharing this PostgreSQL queue without double-processing:
+- How two processes claim work and recover after a crash:
   [Running multiple instances](guides/running-multiple-instances.md).
 - Registering your own job type: [Writing a handler](guides/writing-a-handler.md).
 - All the knobs you left at their defaults: [Configuration](reference/configuration.md).

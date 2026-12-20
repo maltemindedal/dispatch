@@ -36,8 +36,8 @@ public record JobSubmission(
      */
     public static final Instant EARLIEST_SCHEDULED_AT = Instant.parse("0001-01-01T00:00:00Z");
 
-    /** The latest {@code scheduledAt} accepted: the last instant of year 9999. */
-    public static final Instant LATEST_SCHEDULED_AT = Instant.parse("9999-12-31T23:59:59.999999999Z");
+    /** The latest {@code scheduledAt} accepted: the last whole microsecond of year 9999. */
+    public static final Instant LATEST_SCHEDULED_AT = Instant.parse("9999-12-31T23:59:59.999999Z");
 
     public JobSubmission {
         Objects.requireNonNull(type, "type");

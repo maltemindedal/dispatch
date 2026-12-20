@@ -20,6 +20,8 @@ spring:
     use-jackson2-defaults: true
 
 server:
+  # The API has no authentication. External access requires an explicit server.address.
+  address: 127.0.0.1
   # On SIGTERM, stop accepting requests and let in-flight ones finish before the context closes.
   # The queue's own draining then happens when the JobQueue bean is destroyed.
   shutdown: graceful

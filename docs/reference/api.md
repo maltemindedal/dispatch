@@ -10,7 +10,7 @@ Base URL: `http://localhost:8080` by default. All bodies are JSON. Errors come b
 | `GET` | `/jobs/{id}` | Fetch one job |
 | `GET` | `/jobs` | List jobs, newest first |
 | `POST` | `/jobs/{id}/retry` | Manually retry a dead-lettered job |
-| `DELETE` | `/jobs/{id}` | Cancel a job that has not started |
+| `DELETE` | `/jobs/{id}` | Delete a `PENDING` or `SCHEDULED` job |
 | `GET` | `/stats` | Queue depth plus this instance's counters |
 
 ---
@@ -30,26 +30,37 @@ curl -X POST localhost:8080/jobs -H 'Content-Type: application/json' -d '{
 }'
 ```
 
+Each accepted `POST /jobs` creates a new ID. If the response is lost, sending the same request again
+can create a second job. A `201` confirms submission. See
+[delivery and attempts](../architecture/reliability.md#delivery-and-attempts) for execution.
+
 **Request body**
 
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `type` | string, ≤ 255 chars | yes | Handler routing key. |
-| `payload` | any JSON | no | Stored verbatim and handed to the handler untouched. `null`/absent is stored as `{}`. An unpaired UTF-16 surrogate has no UTF-8 form, so it is stored as its `\uXXXX` escape, which is the same JSON value. The whole request body is limited to 1 MiB by default (see the `413` response below). |
+| `payload` | any JSON | no | Parsed and serialized again. Missing or `null` becomes `{}`. Unpaired UTF-16 surrogates use `\uXXXX` escapes. The default request limit is 1 MiB. |
 | `priority` | integer | no | Higher runs first; omit for the normal band (`0`). |
 | `maxRetries` | integer ≥ 0 | no | Retries beyond the first attempt. Default `3`. |
-| `scheduledAt` | ISO-8601 instant | no | Run no earlier than this. Omit to run as soon as possible. A future instant submits the job as `SCHEDULED`. Must lie between `0001-01-01T00:00:00Z` and `9999-12-31T23:59:59.999999999Z`; anything outside is a `400`. |
+| `scheduledAt` | ISO-8601 instant | no | Requested due time. All stores round up to a whole microsecond. Omit to run as soon as possible. A future instant submits the job as `SCHEDULED`. Must lie between `0001-01-01T00:00:00Z` and `9999-12-31T23:59:59.999999Z`; anything outside is a `400`. |
+
+Floating-point payload numbers use double precision. Values can round or underflow to zero.
+Overflow such as `1e400` anywhere in the payload returns `400` with the detail
+`Payload numbers must be finite`. Send exact decimals as strings.
+
+For a schedule shared across instances,
+[synchronize clocks](../guides/running-multiple-instances.md#keep-the-clocks-in-sync).
 
 **Responses**
 
 - `201 Created`: the [job](#the-job-resource), with a `Location: /jobs/{id}` header.
 - `400 Bad Request`: validation failure (the problem document carries a per-field `errors` map),
-  or a body that is missing, is not JSON, or is JSON of the wrong shape (a string where a number
-  belongs, an instant that does not parse). The latter has a fixed detail and does not quote the
+  or a body that is missing, is not JSON, or is JSON of the wrong shape (for example,
+  an instant that does not parse). The latter has a fixed detail and does not quote the
   body.
-- `413 Content Too Large`: the body is larger than [`dispatch.max-payload-bytes`](configuration.md)
-  (1 MiB by default) or nests deeper than 64 levels. It is refused while it is being read, before it
-  is held in memory whole.
+- `413 Content Too Large`: the parser detects a body over [`dispatch.max-payload-bytes`](configuration.md)
+  (1 MiB by default) or nesting deeper than 64 levels. It checks size in buffer increments,
+  so a request can pass by about 8 KiB.
 - `415 Unsupported Media Type`: the `Content-Type` is not `application/json`.
 - `422 Unprocessable Entity`: no handler is registered for `type`. The message lists the types
   that exist.
@@ -74,7 +85,8 @@ curl 'localhost:8080/jobs?status=DEAD&limit=20'
 | `limit` | `100` | Page size, 1–1000. |
 | `offset` | `0` | Rows to skip. |
 
-Out-of-range values are a `400`. Returns a JSON array of [jobs](#the-job-resource).
+Out-of-range values are a `400`. Returns a JSON array of [jobs](#the-job-resource) with full
+payloads. Keep `limit` small for large jobs. The row limit does not bound the response in bytes.
 
 ## POST /jobs/{id}/retry
 
@@ -86,13 +98,13 @@ A manual retry: sends a dead-lettered job back to `PENDING` with a fresh retry b
 
 ## DELETE /jobs/{id}
 
-Cancels a job that has not started. Only `PENDING` and `SCHEDULED` qualify. Cancelling deletes
-the row: the lifecycle has no `CANCELLED` state, because a job nobody ran leaves nothing worth
-keeping.
+Deletes a `PENDING` or `SCHEDULED` row. This prevents future claims. A job can return to
+`PENDING` after a failed attempt, an expired lease or a manual retry. A successful DELETE
+neither interrupts an earlier handler nor reverses its effects.
 
 - `204 No Content`: cancelled (deleted).
 - `404 Not Found`: no such job.
-- `409 Conflict`: already running or finished.
+- `409 Conflict`: the job is in another state, including `FAILED`.
 
 ## GET /stats
 
@@ -127,14 +139,14 @@ The response separates cluster-wide facts from process-local ones:
 | --- | --- |
 | `submitted` | Jobs enqueued via this instance. |
 | `claimed` | Jobs this instance's dispatcher claimed. |
-| `succeeded` | Attempts that succeeded here. |
+| `succeeded` | Attempts this worker recorded as `COMPLETED`. |
 | `failedAttempts` | Attempts that threw here. |
 | `retriesScheduled` | Failures put back on the queue with a backoff. |
-| `deadLettered` | Jobs this instance moved to `DEAD`. |
+| `deadLettered` | Jobs this instance moved to `DEAD`. A final lease expiry also counts under `leasesReclaimed`. A manual retry leaves both counters unchanged. |
 | `leasesReclaimed` | Abandoned leases this instance's sweeper took back: the job went to `PENDING`, or to `DEAD` if that was its last permitted attempt. |
 | `leasesLost` | Results that could not be recorded because the lease was gone. |
-| `inFlight` | Jobs running right now. |
-| `failureRate` | Failed attempts over finished attempts, in [0, 1]. Per *attempt*, not per job: a job that fails twice then succeeds contributes two failures and one success. |
+| `inFlight` | Attempts currently executing on this instance, including outcome recording. |
+| `failureRate` | `failedAttempts / (failedAttempts + succeeded)`, or zero when both are zero. A job that fails twice then succeeds contributes two failures and one success. |
 | `averageExecutionMs` | Mean wall time of a run, in milliseconds with the fraction: from the start of the attempt until its outcome was recorded, so it includes the store round trip, not only the handler. |
 
 ## The job resource
@@ -163,7 +175,8 @@ Notes:
 - `payload` comes back as real JSON, not an escaped string. A stored payload that no longer
   parses (hand-edited, older version) is returned as a JSON string rather than breaking the read.
 - `retriesRemaining` is computed so callers don't do the `maxRetries`/`attempt` arithmetic.
-- `attempt` is 1-based once the job has run; `0` means never attempted.
+- `attempt` counts claims in the current budget. A manual retry resets it to `0`.
+- `lastError` can survive manual retry and later success. Read `state` for the current outcome.
 - Null fields (`lockedUntil`, `lockedBy`, `lastError` on a healthy job) are omitted from the JSON
   (`non_null` serialization). The example shows them for completeness.
 - `state` is one of the six [lifecycle states](../architecture/job-lifecycle.md).
@@ -182,7 +195,11 @@ Problem documents per RFC 9457, `Content-Type: application/problem+json`:
 }
 ```
 
-Validation failures (`400`) also carry an `errors` object mapping field names to messages. A
+When a query or path parameter cannot be converted, the detail names the parameter.
+For example, an unknown `status` returns `400` with `Invalid value for parameter status`.
+This also applies to malformed `id`, `limit` and `offset` values.
+
+Field validation failures (`400`) also carry an `errors` object mapping field names to messages. A
 request body the server cannot read at all is a `400` with the title `Invalid request` and the fixed
 detail `The request body is missing or is not valid JSON of the expected shape`; what exactly was
 wrong is in the server's debug log. When the job store itself fails (a lost database connection, an

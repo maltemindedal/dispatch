@@ -3,6 +3,7 @@ package dev.dispatch.core.store;
 import dev.dispatch.core.job.Job;
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.UUID;
 import java.util.function.Function;
 
 /**
@@ -32,8 +33,14 @@ public enum JobField {
             Comparator.comparing(Job::lockedUntil, Comparator.nullsLast(Comparator.naturalOrder())),
             Job::lockedUntil),
 
-    /** Stable identity. Only ever a final tiebreak, so results do not depend on storage order. */
-    ID(Comparator.comparing(Job::id), null);
+    /** Compare UUID bytes as PostgreSQL and H2 do. UUID.compareTo treats each half as signed. */
+    ID(Comparator.comparing(Job::id, JobField::compareIds), null);
+
+    private static int compareIds(UUID left, UUID right) {
+        int high = Long.compareUnsigned(left.getMostSignificantBits(), right.getMostSignificantBits());
+        return high != 0 ? high
+                : Long.compareUnsigned(left.getLeastSignificantBits(), right.getLeastSignificantBits());
+    }
 
     private final Comparator<Job> ascending;
     private final Function<Job, Instant> timestamp;

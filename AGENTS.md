@@ -165,8 +165,8 @@ docker run --rm -v "$PWD:/work" -w /work \
   400 or 404, so the parameter beside it is never reached: teach `validValue` the type, or the
   test the template, in the same change. A new `@RequestBody` type fails the test until it is
   taught. Each request must not 5xx or name an internal class, and each 201 must read back with
-  the payload it was sent. It leaves Jackson's number coercion unasserted. Its
-  `OPEN_PAYLOAD_FINDING` skips one known gap: a payload of `1e400` reads back as `"Infinity"`.
+  the payload it was sent. `RestContractTest` pins the response for numeric overflow in a payload
+  and for parameter conversion errors. Other number coercions remain unasserted.
 - Test what the engine does through `JobQueue.dispatchOnce()` and the claim it returns, and pass
   time by advancing `MutableClock`. Virtual-thread start order says nothing about claim order:
   reading it that way caused both CI flakes so far. The `order-from-timing` rule in

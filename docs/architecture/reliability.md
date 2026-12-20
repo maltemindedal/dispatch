@@ -21,34 +21,42 @@ instances queue up behind each other. Instance B would *block* on the rows insta
 `SKIP LOCKED` changes that to "pretend those rows aren't there", so B walks past A's rows and
 takes the next ones down the ordering.
 
-That is the entire mutual-exclusion mechanism. No leader election, no distributed lock, no
-partitioning of work between instances, no coordinator to fail over. N application instances can
-use the same table, and each row still goes to exactly one of them. The claim and the `UPDATE`
-that marks rows `RUNNING` share a transaction, so a crash in between rolls back and the jobs stay
-`PENDING`.
+The selection and the update to `RUNNING` share a transaction. The database holds the row locks
+until that transaction ends. The handler runs outside it. A later claim can take the same job
+after a retry or reclaim.
 
-`InMemoryJobRows` reaches the same guarantee with a `ReentrantLock` held for the whole scope, and
-answers the same `JobSelection` by filtering and sorting the map. Neither adapter decides what
-"claimable" means or what order it uses. `dispatch-core` states that once, and both adapters render
-it. The shared test suite (`JobStoreContract`) verifies that they implement the same contract.
+The in-memory adapter holds a `ReentrantLock` across the scope. Both adapters render the same
+`JobSelection`. They differ in rollback and contention. See
+[store differences](limitations.md#store-differences).
 
-## Delivery is at-least-once
+## Time precision
 
-A worker can finish a job and die before recording the result, at which point the visibility
-timeout hands that job to someone else. **Handlers must be idempotent.** Exactly-once delivery is
-not available to a queue that talks to the outside world, and pretending otherwise moves the
-bug somewhere harder to find.
+All stores use whole microseconds. The engine rounds clock readings down for timestamps and
+selection. It rounds requested schedules, lease deadlines and positive retry deadlines up.
+This keeps a database driver from making a job due early. A deadline can move later by up to
+999 nanoseconds. The engine adds durations before rounding. Immediate submissions, manual
+retries, reclaims and zero backoffs stay due at the current clock reading.
 
-What the engine *does* guarantee is that a stalled worker cannot corrupt the record: every write
-of a result is conditional on still holding the lease *it was handed* (the row is `RUNNING`,
-`lease_id` is the id of that lease, `locked_by` is this worker, and `attempt` is the attempt number
-this worker was handed). Every lease gets a fresh id when a claim takes the job, so no two leases
-share one. The claim hands the worker that lease as a value, `Lease`, and `JobStore` records an
-outcome only in exchange for one, so no write can skip the check.
-A worker that overran its visibility timeout finds its update rejected, counts a lost lease
-(`leasesLost` in `/stats`), and gets out of the way of whoever took the job over. That includes
-itself: if the same instance reclaims and re-runs the job as attempt 2, attempt 1's late result is
-rejected too, rather than landing on attempt 2.
+## Delivery and attempts
+
+A successful submission creates a job. Each claim spends one attempt. A handler can run zero,
+one or several times. Two failure windows explain why.
+
+| When the worker stops | What the next sweep can do after expiry |
+| --- | --- |
+| After claim, before the handler starts | With `maxRetries=0`, send the job to `DEAD` without any handler call. |
+| After sending an email, before recording success | With budget left, return the job to `PENDING`. A second attempt can send the same email. |
+
+**Handlers must be idempotent.** A lease protects the job row. It cannot undo an external
+action or prevent a stalled handler from continuing after another worker has claimed the job.
+
+`JobStore` accepts an outcome only if the job is still `RUNNING` and the supplied `Lease`
+matches the row's job ID, lease ID, worker and attempt. Every claim creates a fresh lease ID.
+
+The deadline makes a lease eligible for reclaim. The outcome and the sweep both need the row
+lock. If completion wins, it can succeed even after the deadline. If the sweep reclaims first,
+the old outcome is refused and the worker counts a lost lease (`leasesLost` in `/stats`).
+This also holds when the same worker claims the job again.
 
 The attempt number alone would not be enough. A manual retry resets it, so after a stalled last
 attempt is dead-lettered and an operator retries the job, the next claim can be the same worker's
@@ -61,9 +69,10 @@ over each other's leases after a manual retry.
 
 ## Visibility timeout
 
-Claiming stamps `locked_until = now + visibilityTimeout`. If a worker is killed mid-job, the row
+Claiming sets `locked_until` to `now + visibilityTimeout`, [rounded up](#time-precision).
+If a worker is killed mid-job, the row
 sits in `RUNNING` with a lease nobody will ever release, and the maintenance sweeper on any
-instance returns it to `PENDING`. That reclaim is the entire crash-recovery story.
+instance can reclaim it once the deadline passes.
 
 The reclaimed attempt still counts against the retry budget. That is deliberate: a job that
 reliably kills its worker would otherwise retry forever. So when the attempt that was lost was the
@@ -109,8 +118,11 @@ The shutdown sequence on `SIGTERM` or `JobQueue.close()` has three steps:
 2. Let in-flight handlers finish, up to `shutdown-drain-timeout`.
 3. Interrupt whatever is still running past the deadline.
 
-Interrupted jobs are not lost. The attempt is recorded as a failure and the job goes back on the
-queue under the normal retry rules. Anything that never got that far is recovered by its lease.
+Interruption is cooperative. A handler that throws `InterruptedException` follows the normal
+failure path. A job claimed during shutdown can also miss dispatch if the executor rejects it.
+The claim still appears in `DispatchResult.dispatched()`. Its lease is eligible for recovery
+on expiry, subject to the same budget as any other claim.
+
 Under Spring, `server.shutdown: graceful` drains HTTP first, then the `JobQueue` bean is
 destroyed and drains the workers. A real `SIGTERM` under load logs it plainly:
 
@@ -146,9 +158,10 @@ with a one-second `lock_timeout` while a reader holds the table open.
 
 ## Ordering
 
-Claiming orders by `priority DESC, scheduled_at, created_at`: higher priority first, then oldest
-due time, then oldest submission. A composite index in
-[`jobs-schema.sql`](../../dispatch-postgres/src/main/resources/db/jobs-schema.sql) matches that
-exact ordering so claiming is an index range scan rather than a sort. Ordering is best-effort
-across instances. Batches, concurrency, and retries all interleave, but within one store the
-claim order itself is deterministic and contract-tested.
+Claims use `priority DESC, scheduled_at, created_at, id`. All three stores compare the
+UUID bytes as unsigned values. Listings use descending ID to break creation time ties.
+The [claim index](../../dispatch-postgres/src/main/resources/db/jobs-schema.sql) covers the state
+and all but the final ID. The planner can still choose a sort. See
+[known limitations](limitations.md). Ordering applies to available rows within a selection.
+Handlers can start and finish in a different order. A steady stream of higher priority work
+can starve lower priorities.

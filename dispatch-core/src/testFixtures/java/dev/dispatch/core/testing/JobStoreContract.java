@@ -116,10 +116,52 @@ public abstract class JobStoreContract {
         }
 
         @Test
+        @DisplayName("a fractional microsecond schedule waits for the next whole microsecond")
+        void scheduleNeverRoundsEarly() {
+            Instant due = now().plusNanos(1000);
+            Job job = store.insert(new JobSubmission("send-email", "{}", 0, 3, now().plusNanos(400)), now());
+            assertThat(job.scheduledAt()).isEqualTo(due);
+            assertThat(reload(job)).isEqualTo(job);
+            assertThat(store.promoteDueJobs(due.minusNanos(1), 1)).isZero();
+            assertThat(store.promoteDueJobs(due, 1)).isOne();
+            assertThat(store.claim(WORKER, 1, LEASE, due.minusNanos(1))).isEmpty();
+            assertThat(store.claim(WORKER, 1, LEASE, due)).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("immediate jobs stay due and a lease lasts at least its full duration")
+        void fractionalLease() {
+            Instant start = now().plusNanos(800);
+            Job job = store.insert(JobSubmission.of("send-email", "{}"), start);
+            assertThat(job.createdAt()).isEqualTo(now());
+            assertThat(reload(job)).isEqualTo(job);
+            Job running = store.claim(WORKER, 1, Duration.ofNanos(400), start).getFirst();
+            Instant expiry = now().plusNanos(2000);
+            assertThat(running.lockedUntil()).isEqualTo(expiry);
+            assertThat(reload(job)).isEqualTo(running);
+            assertThat(store.reclaimExpiredLeases(expiry.minusNanos(1), 1).reclaimed()).isZero();
+            assertThat(store.reclaimExpiredLeases(expiry, 1).reclaimed()).isOne();
+        }
+
+        @Test
+        @DisplayName("retry deadlines round up after adding the backoff to the full clock reading")
+        void fractionalBackoff() {
+            Job job = insertDue();
+            Lease lease = store.claim(WORKER, 1, LEASE, now()).getFirst().lease();
+            Job failed = store.fail(lease, "error", RetryPolicy.fixed(Duration.ofNanos(400)),
+                    now().plusNanos(800)).orElseThrow();
+            Instant due = now().plusNanos(2000);
+            assertThat(failed.scheduledAt()).isEqualTo(due);
+            assertThat(reload(job)).isEqualTo(failed);
+            assertThat(store.promoteDueJobs(due.minusNanos(1), 1)).isZero();
+            assertThat(store.promoteDueJobs(due, 1)).isOne();
+        }
+
+        @Test
         @DisplayName("scheduledAt at both ends of the four-digit-year range round-trips exactly")
         void scheduledAtRangeEdgesRoundTrip() {
             Instant earliest = Instant.parse("0001-01-01T00:00:00Z");
-            Instant latest = Instant.parse("9999-12-31T23:59:59Z");
+            Instant latest = Instant.parse("9999-12-31T23:59:59.999999Z");
 
             Job early = store.insert(new JobSubmission("send-email", "{}", 0, 3, earliest), now());
             Job late = store.insert(new JobSubmission("send-email", "{}", 0, 3, latest), now());
@@ -370,7 +412,7 @@ public abstract class JobStoreContract {
             Job job = store.insert(new JobSubmission("send-email", "{}", 0, 0, null), now());
             Lease stalled = store.claim(WORKER, 1, LEASE, now()).get(0).lease();
             clock.advance(LEASE.plusSeconds(1));
-            assertThat(store.reclaimExpiredLeases(now(), 100)).isEqualTo(1);
+            assertThat(store.reclaimExpiredLeases(now(), 100).reclaimed()).isEqualTo(1);
             assertThat(reload(job).state()).isEqualTo(JobState.DEAD);
             // The manual retry resets the attempt count, so the next claim is attempt 1 again.
             assertThat(store.retryDeadJob(job.id(), now())).isInstanceOf(JobActionResult.Done.class);
@@ -514,16 +556,50 @@ public abstract class JobStoreContract {
 
             // Lease still live: nothing to reclaim.
             clock.advance(LEASE.minusSeconds(1));
-            assertThat(store.reclaimExpiredLeases(now(), 100)).isZero();
+            assertThat(store.reclaimExpiredLeases(now(), 100).reclaimed()).isZero();
 
             clock.advance(Duration.ofSeconds(2));
-            assertThat(store.reclaimExpiredLeases(now(), 100)).isEqualTo(1);
+            assertThat(store.reclaimExpiredLeases(now(), 100)).isEqualTo(new JobStore.ReclaimResult(1, 0));
 
             Job reclaimed = reload(job);
             assertThat(reclaimed.state()).isEqualTo(JobState.PENDING);
             assertThat(reclaimed.lockedBy()).isNull();
             assertThat(reclaimed.attempt()).isEqualTo(1);
             assertThat(store.claim(OTHER_WORKER, 10, LEASE, now())).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("a late completion wins if the sweep has not reclaimed the lease")
+        void completionBeforeReclaim() {
+            Job job = store.insert(new JobSubmission("send-email", "{}", 0, 0, null), now());
+            Lease lease = store.claim(WORKER, 1, LEASE, now()).getFirst().lease();
+            clock.advance(LEASE.plusSeconds(1));
+
+            Job completed = store.complete(lease, now()).orElseThrow();
+            assertThat(completed.state()).isEqualTo(JobState.COMPLETED);
+            assertThat(completed.attempt()).isOne();
+            assertThat(completed.leaseId()).isNull();
+            assertThat(store.reclaimExpiredLeases(now(), 1)).isEqualTo(new JobStore.ReclaimResult(0, 0));
+            assertThat(reload(job)).isEqualTo(completed);
+        }
+
+        @Test
+        @DisplayName("no late outcome can recreate a job cancelled after reclaim")
+        void cancelAfterReclaim() {
+            Job job = insertDue();
+            Lease expired = store.claim(WORKER, 1, LEASE, now()).getFirst().lease();
+            clock.advance(LEASE);
+            assertThat(store.reclaimExpiredLeases(now(), 1)).isEqualTo(new JobStore.ReclaimResult(1, 0));
+            Job pending = reload(job);
+            assertThat(pending.state()).isEqualTo(JobState.PENDING);
+            assertThat(pending.attempt()).isOne();
+            assertThat(pending.leaseId()).isNull();
+            assertThat(store.cancel(job.id())).isEqualTo(new JobActionResult.Done(pending));
+
+            assertThat(store.complete(expired, now())).isEmpty();
+            assertThat(store.fail(expired, "late", RetryPolicy.immediate(), now())).isEmpty();
+            assertThat(store.deadLetter(expired, "late", now())).isEmpty();
+            assertThat(store.find(job.id())).isEmpty();
         }
 
         @Test
@@ -534,7 +610,7 @@ public abstract class JobStoreContract {
             Lease lost = store.claim(WORKER, 1, LEASE, now()).get(0).lease();
             clock.advance(LEASE.plusSeconds(1));
 
-            assertThat(store.reclaimExpiredLeases(now(), 100)).isEqualTo(1);
+            assertThat(store.reclaimExpiredLeases(now(), 100)).isEqualTo(new JobStore.ReclaimResult(1, 1));
 
             Job dead = reload(job);
             assertThat(dead.state()).isEqualTo(JobState.DEAD);
@@ -560,7 +636,7 @@ public abstract class JobStoreContract {
             for (int attempt = 1; attempt <= 3; attempt++) {
                 assertThat(store.claim(WORKER, 1, LEASE, now())).hasSize(1);
                 clock.advance(LEASE.plusSeconds(1));
-                assertThat(store.reclaimExpiredLeases(now(), 100)).isEqualTo(1);
+                assertThat(store.reclaimExpiredLeases(now(), 100).reclaimed()).isEqualTo(1);
                 assertThat(reload(job).state()).as("after crash %d", attempt)
                         .isEqualTo(JobState.PENDING);
                 assertThat(reload(job).attempt()).isEqualTo(attempt);
@@ -568,7 +644,7 @@ public abstract class JobStoreContract {
 
             assertThat(store.claim(WORKER, 1, LEASE, now())).hasSize(1);
             clock.advance(LEASE.plusSeconds(1));
-            assertThat(store.reclaimExpiredLeases(now(), 100)).isEqualTo(1);
+            assertThat(store.reclaimExpiredLeases(now(), 100).reclaimed()).isEqualTo(1);
             assertThat(reload(job).state()).isEqualTo(JobState.DEAD);
             assertThat(reload(job).attempt()).isEqualTo(4);
         }
@@ -629,7 +705,7 @@ public abstract class JobStoreContract {
             Job third = store.claim(WORKER, 1, LEASE, now()).get(0);
 
             clock.advance(LEASE.plusMinutes(1));
-            assertThat(store.reclaimExpiredLeases(now(), 2)).isEqualTo(2);
+            assertThat(store.reclaimExpiredLeases(now(), 2).reclaimed()).isEqualTo(2);
 
             // A cap must take the most-abandoned work, not an arbitrary two of the three.
             // otherwise a queue that is always over the cap can starve one job indefinitely.
@@ -810,6 +886,26 @@ public abstract class JobStoreContract {
     @Nested
     @DisplayName("implementations follow the same contract")
     class SeamSymmetry {
+
+        @Test
+        @DisplayName("equal timestamps break ties by unsigned UUID in claims and reverse it in listings")
+        void uuidTiebreakUsesUnsignedOrder() {
+            UUID first = new UUID(0, Long.MAX_VALUE);
+            UUID second = new UUID(0, Long.MIN_VALUE);
+            UUID third = new UUID(Long.MIN_VALUE, 0);
+            var ids = List.of(second, third, first).iterator();
+            try (JobStore tied = createStore(ids::next)) {
+                JobSubmission submission = JobSubmission.of("send-email", "{}");
+                for (int i = 0; i < 3; i++) {
+                    tied.insert(submission, now());
+                }
+
+                assertThat(tied.claim(WORKER, 3, LEASE, now())).extracting(Job::id)
+                        .containsExactly(first, second, third);
+                assertThat(tied.list(JobFilter.all())).extracting(Job::id)
+                        .containsExactly(third, second, first);
+            }
+        }
 
         @Test
         @DisplayName("job ids come from the injected id source")

@@ -28,12 +28,13 @@ Some behaviour that looks like a vulnerability is a documented limitation, liste
 [known limitations](docs/architecture/limitations.md). These are known and not in scope as reports
 on their own:
 
-- **The API has no authentication** and listens on all interfaces. Anyone who can reach the port
-  can submit, read, cancel, and retry jobs, and read every payload and `lastError`. Run it on a
-  trusted network or behind a reverse proxy that authenticates.
-- **Delivery is at-least-once.** A job can run more than once (for example when a handler outruns
-  its visibility timeout), so handlers must be idempotent. See
-  [reliability mechanics](docs/architecture/reliability.md#delivery-is-at-least-once).
+- **The API has no authentication** and defaults to `127.0.0.1`. Anyone who can reach the port
+  can submit, read, cancel and retry jobs and read every payload and `lastError`. Keep it local.
+  If you override `server.address`, restrict direct access and enforce authentication and
+  authorization at the network boundary.
+- **Handlers may run more than once.** They can also miss their last opportunity to run if a
+  worker crashes after claiming. Handlers must be idempotent. See
+  [delivery and attempts](docs/architecture/reliability.md#delivery-and-attempts).
 - **`GET /jobs` is not bounded by payload size.** It returns up to 1000 rows with their full
   payloads.
 - **The H2 web console runs SQL and arbitrary code** when the `dev` profile is started with

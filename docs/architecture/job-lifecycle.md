@@ -25,15 +25,15 @@ stateDiagram-v2
 The diagram is the whole of the `Transition` enum plus submission: every arrow is a move the
 engine makes, and nothing else is legal. `LifecycleDocTest` fails when the arrows and the enum
 disagree, and prints the block to paste. The only way into `DEAD` is from `RUNNING`, since only an
-attempt can exhaust the retry budget or fail permanently. An unstarted job is removed by
-cancellation, which deletes the row instead of moving it to any state. A future operator action
+attempt can exhaust the retry budget or fail permanently. Cancellation deletes a `PENDING` or
+`SCHEDULED` row outside the transition table. A future operator action
 that needs a new transition adds a `Transition` constant together with the code path that performs it.
 
 | State | Meaning |
 | --- | --- |
 | `PENDING` | Claimable right now (subject to `scheduled_at <= now`). |
 | `SCHEDULED` | Submitted with a future `scheduledAt`; not yet attempted. |
-| `RUNNING` | Claimed by a worker; holds a visibility lease that expires at `lockedUntil`. |
+| `RUNNING` | Claimed by a worker. Eligible for reclaim at `lockedUntil`. The handler may still be waiting to start. |
 | `COMPLETED` | Finished successfully. Terminal. |
 | `FAILED` | An attempt failed; a retry is pending once the backoff at `scheduledAt` elapses. |
 | `DEAD` | Retries exhausted (including a last attempt whose worker vanished), or permanently failed. The dead-letter state; only a manual retry takes it back to `PENDING`. |
@@ -48,8 +48,9 @@ These are what the six states are *for*:
   distinguish a healthy backlog from a retry storm.
 - **`FAILED` vs `DEAD`.** `FAILED` is transient. A sweeper will promote it. `DEAD` is the
   dead-letter state, and only an operator (`POST /jobs/{id}/retry`) gets a job out of it.
-- **There is no `CANCELLED`.** Cancelling a job that never ran deletes the row. A state whose
-  only meaning is "this never happened" is a row you keep forever for no reason.
+- **There is no `CANCELLED`.** Cancellation removes the row and prevents further claims.
+  A `PENDING` job can have a history. A sweep can return it there after failure or expiry,
+  and a manual retry resets its attempt count. An earlier handler may still be running.
 
 `COMPLETED` is a one-way door. Re-running finished work is a new job, not a resurrection.
 

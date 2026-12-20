@@ -116,6 +116,15 @@ class RestContractTest {
     }
 
     @Test
+    @DisplayName("POST /jobs returns the first whole microsecond at or after the requested instant")
+    void fractionalSchedule() {
+        Response r = post("""
+                {"type":"send-email","scheduledAt":"2027-01-01T00:00:00.999999001Z"}""");
+        assertThat(r.status()).isEqualTo(201);
+        assertThat(r.field("scheduledAt")).isEqualTo("2027-01-01T00:00:01Z");
+    }
+
+    @Test
     @DisplayName("POST /jobs with only a type takes the documented defaults and an empty payload")
     void submitMinimal() {
         Response r = post("{\"type\":\"resize-image\",\"scheduledAt\":\"" + FUTURE + "\"}");
@@ -226,6 +235,23 @@ class RestContractTest {
     }
 
     @Test
+    @DisplayName("POST /jobs refuses overflowing payload numbers even in nested arrays and objects")
+    void payloadOverflow() {
+        String detail = "Payload numbers must be finite";
+        assertProblem(post("""
+                {"type":"send-email","payload":1e400}"""), 400, "Invalid request", detail, "/jobs");
+        assertProblem(post("""
+                {"type":"send-email","payload":{"items":[0,{"n":-1e400}]}}"""),
+                400, "Invalid request", detail, "/jobs");
+        assertThat(get("/jobs").body()).isEqualTo("[]");
+
+        Response accepted = post("""
+                {"type":"send-email","payload":["Infinity",1e308],"scheduledAt":"%s"}""".formatted(FUTURE));
+        assertThat(accepted.status()).isEqualTo(201);
+        assertThat(get(accepted.location()).body()).contains("\"payload\":[\"Infinity\",1.0E308]");
+    }
+
+    @Test
     @DisplayName("POST /jobs with an unsupported media type is Boot's default 415 error JSON")
     void submitUnsupportedMediaTypes() {
         Response plain = send("POST", "/jobs", "text/plain", "type=x");
@@ -267,7 +293,7 @@ class RestContractTest {
         assertThat(badId.contentType()).isEqualTo(PROBLEM_JSON);
         assertThat(badId.normalized()).isEqualTo("{\"type\":\"about:blank\","
                 + "\"title\":\"Invalid request\",\"status\":400,"
-                + "\"detail\":\"Invalid UUID string: not-a-uuid\","
+                + "\"detail\":\"Invalid value for parameter id\","
                 + "\"instance\":\"/jobs/not-a-uuid\"}");
     }
 
@@ -301,15 +327,15 @@ class RestContractTest {
     @DisplayName("GET /jobs rejects bad parameters with problem+json")
     void listRejectsBadParameters() {
         assertProblem(get("/jobs?status=BOGUS"), 400, "Invalid request",
-                "No enum constant dev.dispatch.core.job.JobState.BOGUS", "/jobs");
+                "Invalid value for parameter status", "/jobs");
         assertProblem(get("/jobs?status=scheduled"), 400, "Invalid request",
-                "No enum constant dev.dispatch.core.job.JobState.scheduled", "/jobs");
+                "Invalid value for parameter status", "/jobs");
         assertProblem(get("/jobs?limit=0"), 400, "Invalid request",
                 "limit must be within [1, 1000]: 0", "/jobs");
         assertProblem(get("/jobs?limit=1001"), 400, "Invalid request",
                 "limit must be within [1, 1000]: 1001", "/jobs");
         assertProblem(get("/jobs?limit=abc"), 400, "Invalid request",
-                "For input string: \\\"abc\\\"", "/jobs");
+                "Invalid value for parameter limit", "/jobs");
         assertProblem(get("/jobs?offset=-1"), 400, "Invalid request",
                 "offset must not be negative: -1", "/jobs");
         assertProblem(get("/jobs?type=%00"), 400, "Invalid request",

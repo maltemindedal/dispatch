@@ -33,7 +33,7 @@ public record StatsResponse(
      * @param succeeded          attempts that succeeded here
      * @param failedAttempts     attempts that threw here
      * @param retriesScheduled   failures put back on the queue with a backoff
-     * @param deadLettered       jobs moved to DEAD
+     * @param deadLettered       jobs this instance moved to DEAD, including final lease expiries
      * @param leasesReclaimed    abandoned leases this instance's sweeper recovered
      * @param leasesLost         results that could not be recorded because the lease was gone
      * @param inFlight           jobs running right now

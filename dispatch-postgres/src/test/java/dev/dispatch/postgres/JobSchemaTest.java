@@ -164,7 +164,7 @@ class JobSchemaTest {
         assertThat(store.find(abandoned).orElseThrow().leaseId()).isNull();
         // Both rows still work: the sweep reclaims the abandoned one, and each claim writes and
         // reads back a lease id that its outcome is then recorded under.
-        assertThat(store.reclaimExpiredLeases(Instant.now(), 10)).isEqualTo(1);
+        assertThat(store.reclaimExpiredLeases(Instant.now(), 10).reclaimed()).isEqualTo(1);
         List<Job> claimed = store.claim("new-worker", 10, Duration.ofMinutes(5), Instant.now());
         assertThat(claimed).extracting(Job::id).containsExactlyInAnyOrder(pending, abandoned);
         for (Job job : claimed) {

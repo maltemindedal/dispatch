@@ -37,11 +37,23 @@ public class PayloadCodec {
         if (payload == null || payload.isNull()) {
             return "{}";
         }
+        requireFiniteNumbers(payload);
         try {
             return escapeUnpairedSurrogates(objectMapper.writeValueAsString(payload));
         } catch (JacksonException e) {
             // Jackson round-tripping a JsonNode it just parsed should not fail.
             throw new IllegalArgumentException("Payload could not be serialized", e);
+        }
+    }
+
+    // Jackson would write a number that overflowed a double as a quoted string.
+    // The request parser bounds the depth of this tree.
+    private static void requireFiniteNumbers(JsonNode node) {
+        if (node.isFloatingPointNumber() && !Double.isFinite(node.doubleValue())) {
+            throw new IllegalArgumentException("Payload numbers must be finite");
+        }
+        if (node.isContainer()) {
+            node.forEach(PayloadCodec::requireFiniteNumbers);
         }
     }
 

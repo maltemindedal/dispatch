@@ -1,16 +1,15 @@
 # Known limitations
 
-This is a list of what the system does not do, in roughly the order to fix it.
+These limits apply to the teaching build. See [engineering readiness](readiness.md) for
+the proposed order of work.
 
-1. **No lease heartbeat.** A handler that outruns its visibility timeout gets its job
-   re-delivered while it's still working. The fix is a periodic `locked_until` extension from the
-   running handler. Today the mitigation is "set the timeout high enough", which is a real
-   limitation, not a design choice. (What it can no longer do is corrupt the record: the overrunning
-   attempt's late result is rejected as a lost lease, even when the same instance re-claimed the
-   job. The job can still run twice, so handlers must be idempotent.)
+1. **No lease heartbeat.** Once a sweep reclaims a job, a second attempt can start while
+   the first handler is still running. A final expired attempt goes to `DEAD` instead.
+   Allow enough time for execution and the outcome write. A future extension would have
+   to verify the current lease and bound how long it may renew. Even then, external actions
+   need to be idempotent.
 2. **`InMemoryJobRows` scans and sorts the whole map to answer a selection.** O(n log n) per
-   claim. It renders the same `JobSelection` as the SQL `ORDER BY`, so both adapters behave
-   identically. A priority index would be the first optimisation if it were
+   claim. A priority index would be the first optimisation if it were
    ever used for more than tests and demos.
 3. **Completed jobs are kept forever.** Nothing sweeps them away. A real deployment wants
    `DELETE FROM jobs WHERE state = 'COMPLETED' AND updated_at < now() - interval '7 days'` on a
@@ -47,8 +46,9 @@ This is a list of what the system does not do, in roughly the order to fix it.
 7. **No authentication on the API**, and `GET /jobs` has no cursor pagination, so deep `offset`
    paging degrades. Every endpoint, including cancel and retry, is open to anyone who can reach the
    port; payloads and `lastError` are readable and can carry personal data; and the server
-   listens on all interfaces. Run it on a trusted network or behind a reverse proxy that
-   authenticates. The `dev` profile can also serve the H2 web console at `/h2-console`, but only
+   listens on loopback by default. Review the
+   [conditions for shared use](readiness.md#before-shared-or-consequential-use) before opening
+   access. The `dev` profile can also serve the H2 web console at `/h2-console`, but only
    when started with `DISPATCH_H2_CONSOLE=true`; it is meant for local use only, so leave it off
    (and use the `postgres` profile) for anything that is not on your own machine. `POST /jobs` bodies are capped
    (`dispatch.max-payload-bytes`, 1 MiB), but `GET /jobs` is not bounded by payload size: it returns
@@ -56,3 +56,21 @@ This is a list of what the system does not do, in roughly the order to fix it.
    for a small `limit`.
 8. **`GET /stats` counters are per-process** and reset on restart. Cluster-wide throughput
    numbers would need to come from the database or a metrics backend.
+
+## Store differences
+
+The same `JobStoreContract` runs on all three stores. In memory, the lock excludes peers
+but does not undo writes. JDBC attempts rollback and requests abort if that fails.
+See [rollback safety](readiness.md#jdbc-rollback-safety).
+
+For contention, use PostgreSQL. H2 can return an empty claim where PostgreSQL skips a busy
+row and claims the next available one. Ordinary JDBC reads and listings do not take exclusive
+row locks. An operator decision uses `Scope.byId` to wait for the row.
+
+## Payload size and memory
+
+The HTTP limit applies to a single incoming request. JDBC loads full rows for listings and for
+maintenance. At nearly 1 MiB per payload, a 500-row sweep can read about 500 MiB of payloads
+before driver and object overhead. A 1000-row listing can read about twice that much.
+These are estimates of data volume. Measure heap use with realistic payloads and concurrent
+requests. Start with a small page size and a small `dispatch.maintenance-batch-size`.

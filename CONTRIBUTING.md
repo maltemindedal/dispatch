@@ -5,23 +5,51 @@ Everyone taking part in this project is expected to follow the
 
 ## Prerequisites
 
-- **A JDK.** The build declares a Java 21 toolchain; the foojay resolver plugin (see
-  [`settings.gradle.kts`](settings.gradle.kts)) downloads one automatically if needed.
+- **JDK 21** on your path for the verifier. The [foojay resolver](settings.gradle.kts) can fetch
+  the build toolchain once a JVM starts Gradle.
 - **Docker**, for the Testcontainers-based integration tests in `dispatch-postgres` and
   `dispatch-api`. The `dispatch-core` tests need no Docker at all.
 
 ## Build and test
 
+For a complete local check, run this from the repository root with JDK 21, Python 3, curl,
+ps and Docker available.
+
+```sh
+.agents/skills/verify-dispatch/scripts/verify.sh all
+```
+
+The [verifier](.agents/skills/verify-dispatch/SKILL.md) runs the build and drives a private
+loopback H2 app through the REST API. Read the status and skip lines even on exit 0.
+Without Docker it runs a subset and skips the full build. Report that gap in the PR.
+The CI gate remains `./gradlew build` with Docker.
+
+For focused work, use the Gradle wrapper directly.
+
 ```bash
 ./gradlew build                   # compile + every test in every module
 ./gradlew test                    # tests only
 ./gradlew :dispatch-core:test     # engine tests only, fast, no Docker
-./gradlew :dispatch-api:bootRun   # run the app locally (H2, port 8080)
+./gradlew :dispatch-api:bootRun   # H2, port 8080
 ```
 
 The suite has a few hundred tests (run `./gradlew test` for the current count). The
 timing-heavy tests use a controllable clock instead of sleeps, which keeps the suite fast and
 avoids flaky timing.
+
+### Check documentation inputs
+
+The API test task tracks `docs/reference/configuration.md`. The core test task tracks
+`docs/architecture/job-lifecycle.md`. When changing this wiring, check the warm build too.
+In a disposable checkout, run the following command once, change only the documented
+`concurrency` default to a wrong value, then run the same command again.
+
+```sh
+./gradlew :dispatch-api:test --tests '*ConfigurationDocTableTest'
+```
+
+The second run must fail and name the stale default. Restore the value and check that the
+test passes. Using `--rerun-tasks` here would hide a missing input.
 
 ### Isolated PostgreSQL runs
 
@@ -82,9 +110,9 @@ These tests cover the main contracts and execution paths:
 - **`JobStoreContract`** (`dispatch-core`, test fixtures): one suite of store-behaviour tests,
   run against all three stores: `InMemoryJobStoreTest`, `H2JdbcJobStoreTest`, and
   `PostgresJdbcJobStoreTest` all extend it. Every store must claim exclusively, order by priority
-  then age, reject writes from a worker that lost its lease, and reclaim expired leases. This is
-  what makes the adapters interchangeable. Any new `JobRows` adapter should extend the
-  contract before anything else.
+  then age, reject writes from a worker that lost its lease, and reclaim expired leases. See the
+  [known differences](docs/architecture/limitations.md#store-differences). Any new store adapter
+  should run the contract first.
 - **`ConcurrentInstancesIntegrationTest`** (`dispatch-postgres`): two engine instances with
   separate connection pools against one containerised PostgreSQL, 300 jobs, asserting every job
   executed exactly once, that both instances did work, and that a job orphaned by a "crashed"
