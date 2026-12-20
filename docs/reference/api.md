@@ -36,6 +36,10 @@ can create a second job. A `201` confirms submission. See
 
 **Request body**
 
+Send one JSON object. Names must be unique within each object, including objects inside
+`payload`. Repeated names or extra content after the object return `400` before submission.
+Whitespace around the document is allowed.
+
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `type` | string, ≤ 255 UTF-16 code units | yes | Nonblank handler routing key. NUL and unpaired surrogates are invalid. |

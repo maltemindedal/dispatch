@@ -17,6 +17,8 @@ import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -257,6 +259,29 @@ class RestContractTest {
                 "Invalid request", detail, "/jobs");
         assertProblem(post("{\"type\":\"send-email\",\"maxRetries\":\"many\"}"), 400,
                 "Invalid request", detail, "/jobs");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"type\":\"send-email\"} {\"type\":\"resize-image\"}",
+            "{\"type\":\"send-email\"} trailing",
+            "{\"type\":\"send-email\",\"type\":\"resize-image\"}",
+            "{\"type\":\"send-email\",\"payload\":[{\"n\":1,\"\\u006e\":2}]}"})
+    @DisplayName("POST /jobs rejects extra content and duplicate names before storing a job")
+    void ambiguousDocument(String body) {
+        assertProblem(post(body), 400, "Invalid request",
+                "The request body is missing or is not valid JSON of the expected shape", "/jobs");
+        assertThat(get("/jobs").body()).isEqualTo("[]");
+    }
+
+    @Test
+    @DisplayName("POST /jobs accepts whitespace and the same name in separate objects")
+    void unambiguousDocument() {
+        Response response = post("""
+                {"type":"send-email","payload":[{"n":1},{"n":2}],"scheduledAt":"%s"}
+                """.formatted(FUTURE));
+        assertThat(response.status()).isEqualTo(201);
+        assertThat(get(response.location()).body()).contains("\"payload\":[{\"n\":1},{\"n\":2}]");
     }
 
     @Test
