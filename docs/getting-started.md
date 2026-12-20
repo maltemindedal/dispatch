@@ -11,10 +11,10 @@ PostgreSQL. Allow about ten minutes.
 ## 1. Run the application
 
 ```bash
-./gradlew :dispatch-api:bootRun --args='--server.address=127.0.0.1'
+./gradlew :dispatch-api:bootRun
 ```
 
-The API has no authentication. Keep the loopback address in these examples and use synthetic data.
+The API has no authentication. Keep the loopback default and use synthetic data.
 This starts Spring Boot on `http://localhost:8080` with the default `dev` profile. The application
 uses an in-memory H2 database and creates its schema at startup. There is no migration step or
 other setup.
@@ -102,7 +102,7 @@ Stop the app, then:
 
 ```bash
 docker compose up -d
-./gradlew :dispatch-api:bootRun --args='--spring.profiles.active=postgres --server.address=127.0.0.1'
+./gradlew :dispatch-api:bootRun --args='--spring.profiles.active=postgres'
 ```
 
 `docker compose` starts PostgreSQL 17 with database, user, and password all `dispatch` (see

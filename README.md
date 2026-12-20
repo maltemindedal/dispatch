@@ -11,13 +11,13 @@ work that is already in flight.
 ## Quick start
 
 Use JDK 21. The PostgreSQL profile and integration tests also need Docker.
-The API has no authentication and listens on all interfaces by default. These examples bind it
-to loopback. Use synthetic data. See [engineering readiness](docs/architecture/readiness.md)
+The API listens on `127.0.0.1` by default and has no authentication.
+Use synthetic data. See [engineering readiness](docs/architecture/readiness.md)
 before sharing a queue or connecting real services.
 
 ```bash
 # In-memory H2, no Docker needed. Serves on http://localhost:8080
-./gradlew :dispatch-api:bootRun --args='--server.address=127.0.0.1'
+./gradlew :dispatch-api:bootRun
 
 # Everything: unit tests, both store implementations, Testcontainers integration tests
 ./gradlew build
@@ -51,7 +51,7 @@ With PostgreSQL:
 
 ```bash
 docker compose up -d
-./gradlew :dispatch-api:bootRun --args='--spring.profiles.active=postgres --server.address=127.0.0.1'
+./gradlew :dispatch-api:bootRun --args='--spring.profiles.active=postgres'
 ```
 
 The application creates its own schema at startup, so there is no migration step.

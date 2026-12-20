@@ -82,10 +82,14 @@ Two tuning notes apply to that profile:
 
 ## Application-level settings
 
-Also set in `application.yml`, not `dispatch.*` but load-bearing:
+Both profiles use the following defaults. The HTTP API has no authentication.
+Clients in other containers or on other hosts cannot reach the default loopback listener.
+To change it, set `SERVER_ADDRESS` to the intended interface address. Restrict direct access
+and enforce authentication and authorization before allowing remote clients.
 
 | Setting | Value | Why |
 | --- | --- | --- |
+| `server.address` | `127.0.0.1` | Bind HTTP to IPv4 loopback. |
 | `server.shutdown` | `graceful` | On SIGTERM, HTTP drains first; then the `JobQueue` bean is destroyed, which stops claiming and drains workers. |
 | `spring.threads.virtual.enabled` | `true` | HTTP requests run on virtual threads too, matching the worker pool. Nothing in the engine depends on this. |
 

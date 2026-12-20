@@ -28,9 +28,10 @@ Some behaviour that looks like a vulnerability is a documented limitation, liste
 [known limitations](docs/architecture/limitations.md). These are known and not in scope as reports
 on their own:
 
-- **The API has no authentication** and listens on all interfaces. Anyone who can reach the port
-  can submit, read, cancel, and retry jobs, and read every payload and `lastError`. Run it on a
-  trusted network or behind a reverse proxy that authenticates.
+- **The API has no authentication** and defaults to `127.0.0.1`. Anyone who can reach the port
+  can submit, read, cancel and retry jobs and read every payload and `lastError`. Keep it local.
+  If you override `server.address`, restrict direct access and enforce authentication and
+  authorization at the network boundary.
 - **Handlers may run more than once.** They can also miss their last opportunity to run if a
   worker crashes after claiming. Handlers must be idempotent. See
   [delivery and attempts](docs/architecture/reliability.md#delivery-and-attempts).

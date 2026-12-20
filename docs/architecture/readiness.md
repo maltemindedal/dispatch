@@ -31,11 +31,16 @@ the failed insert is absent, then inserts the same job successfully. Keep a lost
 response separate. A transaction may already have committed when its response is lost.
 A client that repeats a submission can create a second job.
 
+## HTTP access
+
+The HTTP server now defaults to loopback in both profiles. `H2ConsoleOptInTest` checks the
+running connector even with the console enabled. See [configuration](../reference/configuration.md#application-level-settings)
+before changing the listening address.
+
 ## Next checks for contributors
 
 | Priority | Risk | Proposed acceptance check |
 | --- | --- | --- |
-| High | Local API exposure | Make loopback the default and test the listening address. Until then use the [quick start](../../README.md#quick-start) flags. |
 | High | Outdated packaged dependencies | Review the runtime classpath and packaged jars against upstream advisories. The assessed jar included Tomcat 11.0.29. Check [Apache's affected ranges](https://tomcat.apache.org/security-11.html) and run the HTTP contract tests after patching. |
 | Medium | Store disagreement | Pin UUID ordering across the sign boundary. Decide how to round or reject sub-microsecond schedules and test all stores. |
 | Medium | HTTP fidelity | Reject unsupported numbers or preserve their values. Replace internal enum names with public errors. Remove the corresponding exceptions in `HostileInputPostgresTest`. |

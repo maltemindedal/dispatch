@@ -30,7 +30,7 @@ For focused work, use the Gradle wrapper directly.
 ./gradlew build                   # compile + every test in every module
 ./gradlew test                    # tests only
 ./gradlew :dispatch-core:test     # engine tests only, fast, no Docker
-./gradlew :dispatch-api:bootRun --args='--server.address=127.0.0.1'  # H2, port 8080
+./gradlew :dispatch-api:bootRun   # H2, port 8080
 ```
 
 The suite has a few hundred tests (run `./gradlew test` for the current count). The

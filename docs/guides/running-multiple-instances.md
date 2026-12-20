@@ -25,8 +25,8 @@ project lock, and separate processes are closer to a real deployment:
 ./gradlew :dispatch-api:bootJar
 JAR=dispatch-api/build/libs/dispatch-api-0.1.0-SNAPSHOT.jar
 
-java -jar $JAR --spring.profiles.active=postgres --server.address=127.0.0.1 --server.port=8080 &
-java -jar $JAR --spring.profiles.active=postgres --server.address=127.0.0.1 --server.port=8081 &
+java -jar $JAR --spring.profiles.active=postgres --server.port=8080 &
+java -jar $JAR --spring.profiles.active=postgres --server.port=8081 &
 ```
 
 Each instance generates its own worker id at startup (`worker-` plus a random suffix). That id is

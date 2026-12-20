@@ -46,8 +46,9 @@ the proposed order of work.
 7. **No authentication on the API**, and `GET /jobs` has no cursor pagination, so deep `offset`
    paging degrades. Every endpoint, including cancel and retry, is open to anyone who can reach the
    port; payloads and `lastError` are readable and can carry personal data; and the server
-   listens on all interfaces. Keep demos on loopback. Review the [conditions for shared use](readiness.md#before-shared-or-consequential-use)
-   before opening access. The `dev` profile can also serve the H2 web console at `/h2-console`, but only
+   listens on loopback by default. Review the
+   [conditions for shared use](readiness.md#before-shared-or-consequential-use) before opening
+   access. The `dev` profile can also serve the H2 web console at `/h2-console`, but only
    when started with `DISPATCH_H2_CONSOLE=true`; it is meant for local use only, so leave it off
    (and use the `postgres` profile) for anything that is not on your own machine. `POST /jobs` bodies are capped
    (`dispatch.max-payload-bytes`, 1 MiB), but `GET /jobs` is not bounded by payload size: it returns
