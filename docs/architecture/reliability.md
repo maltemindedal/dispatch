@@ -157,6 +157,9 @@ The shutdown sequence on `SIGTERM` or `JobQueue.close()` has three steps:
 2. Let in-flight handlers finish, up to `shutdown-drain-timeout`.
 3. Interrupt whatever is still running past the deadline.
 
+Both `JobQueue.shutdown` and `WorkerPool.shutdown` reject a null or negative duration
+before stopping any work. A zero duration skips the wait for handlers to finish.
+
 Batch and shutdown waits keep sub-millisecond precision. Durations beyond the nanosecond
 range of a Java `long` use the longest representable wait (about 292 years).
 
