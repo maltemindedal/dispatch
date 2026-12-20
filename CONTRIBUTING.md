@@ -37,6 +37,20 @@ The suite has a few hundred tests (run `./gradlew test` for the current count). 
 timing-heavy tests use a controllable clock instead of sleeps, which keeps the suite fast and
 avoids flaky timing.
 
+### Check documentation inputs
+
+The API test task tracks `docs/reference/configuration.md`. The core test task tracks
+`docs/architecture/job-lifecycle.md`. When changing this wiring, check the warm build too.
+In a disposable checkout, run the following command once, change only the documented
+`concurrency` default to a wrong value, then run the same command again.
+
+```sh
+./gradlew :dispatch-api:test --tests '*ConfigurationDocTableTest'
+```
+
+The second run must fail and name the stale default. Restore the value and check that the
+test passes. Using `--rerun-tasks` here would hide a missing input.
+
 ### Isolated PostgreSQL runs
 
 For a fresh PostgreSQL instance, run a foreground command with

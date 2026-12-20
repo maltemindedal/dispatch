@@ -34,3 +34,9 @@ dependencies {
     testImplementation(rootProject.libs.testcontainers.junit)
     testImplementation(rootProject.libs.testcontainers.postgresql)
 }
+
+tasks.test {
+    // ConfigurationDocTableTest reads this table even when no Java or YAML changed.
+    inputs.file(rootProject.file("docs/reference/configuration.md"))
+        .withPropertyName("configurationDoc")
+}
