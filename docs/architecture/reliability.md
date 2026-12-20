@@ -121,6 +121,16 @@ to a whole microsecond. The next sweep still determines when the job becomes cla
 
 The knobs are in the [configuration reference](../reference/configuration.md#retry-settings-dispatchretry).
 
+## Background waits
+
+A local submission wakes an idle dispatcher. If the submission arrives during an empty
+claim, the dispatcher checks again without waiting for the poll interval. A wait inside
+the store cannot consume this signal.
+
+After a failed cycle, the dispatcher waits one poll interval and the sweeper waits one
+maintenance interval. Submissions cannot shorten that backoff. Shutdown interrupts both
+kinds of wait.
+
 ## Graceful shutdown
 
 The shutdown sequence on `SIGTERM` or `JobQueue.close()` has three steps:

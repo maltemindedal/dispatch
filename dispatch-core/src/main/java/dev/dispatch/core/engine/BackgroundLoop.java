@@ -1,8 +1,8 @@
 package dev.dispatch.core.engine;
 
 import java.time.Duration;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.locks.LockSupport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -25,6 +25,8 @@ final class BackgroundLoop {
     }
 
     private final Thread thread;
+    // A store call can park the same thread. Keep work notifications separate from its park permit.
+    private final Semaphore wakeUps = new Semaphore(0);
     private volatile boolean running = true;
 
     /**
@@ -48,30 +50,42 @@ final class BackgroundLoop {
 
     private void loop(Cycle cycle, long initialDelayNanos, long intervalNanos) {
         log.debug("{} running", thread.getName());
-        // The interrupt of a stop() that came before start() may be lost, so ask the flag too.
-        if (running) {
-            LockSupport.parkNanos(this, initialDelayNanos);
-        }
+        delay(initialDelayNanos);
         while (running && !Thread.currentThread().isInterrupted()) {
+            // This cycle covers all earlier signals. Keep any that arrive during the call.
+            wakeUps.drainPermits();
             try {
-                if (!cycle.run()) {
-                    LockSupport.parkNanos(this, intervalNanos);
+                if (!cycle.run() && running) {
+                    wakeUps.tryAcquire(intervalNanos, TimeUnit.NANOSECONDS);
                 }
-            } catch (InterruptedException e) {
+            } catch (InterruptedException stopped) {
                 Thread.currentThread().interrupt();
                 break;
-            } catch (Throwable t) {
-                // Never spin on a failing store: back off one interval and try again.
-                log.error("{} hit an unexpected error; backing off", thread.getName(), t);
-                LockSupport.parkNanos(this, intervalNanos);
+            } catch (Throwable failure) {
+                log.error("{} hit an unexpected error; backing off", thread.getName(), failure);
+                delay(intervalNanos);
             }
         }
         log.debug("{} stopped", thread.getName());
     }
 
-    /** Ends a park early, so new work starts without waiting out the interval. */
+    // Only stop can shorten the initial delay or a failed cycle's backoff. A driver may
+    // have cleared the stop interrupt, so check the flag before going to sleep.
+    private void delay(long nanos) {
+        if (running) {
+            try {
+                TimeUnit.NANOSECONDS.sleep(nanos);
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    /** Wake an idle poll or request another cycle if a claim is still in progress. */
     void wake() {
-        LockSupport.unpark(thread);
+        if (wakeUps.availablePermits() == 0) {
+            wakeUps.release();
+        }
     }
 
     /**
