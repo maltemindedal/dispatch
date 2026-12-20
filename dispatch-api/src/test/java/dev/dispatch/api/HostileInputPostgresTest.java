@@ -332,14 +332,7 @@ class HostileInputPostgresTest {
                     URI.create("http://localhost:" + port + "/jobs/" + createdJob.path("id").asString()))
                     .GET().build(), BodyHandlers.ofString());
             JsonNode job = CLIENT_MAPPER.readTree(read.body());
-            JsonNode request = CLIENT_MAPPER.readTree(body);
             for (String field : List.of("type", "priority", "maxRetries", "scheduledAt")) {
-                // A scheduledAt the server chose is a nanosecond clock reading that PostgreSQL
-                // keeps to the microsecond, so only a value the client sent is compared.
-                if (field.equals("scheduledAt")
-                        && (request.path(field).isNull() || request.path(field).isMissingNode())) {
-                    continue;
-                }
                 if (!job.path(field).equals(createdJob.path(field))) {
                     failures.add(label + ": " + field + " reads back as " + job.path(field)
                             + " after the 201 said " + createdJob.path(field));

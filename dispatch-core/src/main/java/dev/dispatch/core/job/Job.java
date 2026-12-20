@@ -3,6 +3,7 @@ package dev.dispatch.core.job;
 import dev.dispatch.core.retry.RetryPolicy;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -51,9 +52,14 @@ public record Job(
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(type, "type");
         Objects.requireNonNull(state, "state");
-        Objects.requireNonNull(scheduledAt, "scheduledAt");
-        Objects.requireNonNull(createdAt, "createdAt");
-        Objects.requireNonNull(updatedAt, "updatedAt");
+        // Both databases keep whole microseconds. Observations round down. The transitions
+        // below round future schedules up before they reach this constructor.
+        scheduledAt = scheduledAt.truncatedTo(ChronoUnit.MICROS);
+        createdAt = createdAt.truncatedTo(ChronoUnit.MICROS);
+        updatedAt = updatedAt.truncatedTo(ChronoUnit.MICROS);
+        if (lockedUntil != null) {
+            lockedUntil = deadline(lockedUntil);
+        }
         if (type.isBlank()) {
             throw new IllegalArgumentException("type must not be blank");
         }
@@ -65,9 +71,15 @@ public record Job(
         }
     }
 
+    /** The first whole microsecond at or after the requested deadline. */
+    private static Instant deadline(Instant requested) {
+        Instant floor = requested.truncatedTo(ChronoUnit.MICROS);
+        return floor.equals(requested) ? floor : floor.plus(1, ChronoUnit.MICROS);
+    }
+
     /** Builds the initial snapshot for a submission: PENDING if due now, SCHEDULED if delayed. */
     public static Job newJob(UUID id, JobSubmission submission, Instant now) {
-        Instant scheduledAt = submission.scheduledAt() == null ? now : submission.scheduledAt();
+        Instant scheduledAt = submission.scheduledAt() == null ? now : deadline(submission.scheduledAt());
         JobState initial = scheduledAt.isAfter(now) ? JobState.SCHEDULED : JobState.PENDING;
         return new Job(
                 id,
@@ -232,7 +244,8 @@ public record Job(
         if (retriesExhausted()) {
             return deadLettered(error, now);
         }
-        return failedWithRetryAt(now.plus(retryPolicy.backoffAfter(attempt)), error, now);
+        Duration delay = retryPolicy.backoffAfter(attempt);
+        return failedWithRetryAt(delay.isZero() ? now : deadline(now.plus(delay)), error, now);
     }
 
     /** SCHEDULED/FAILED -> PENDING: the delay or backoff elapsed and the job is claimable again. */

@@ -33,8 +33,8 @@ class JobSubmissionTest {
             "2026-12-24T09:00:00Z",
             "9999-12-31T23:59:59Z",
             "9999-12-31T23:59:59.500Z",
-            "9999-12-31T23:59:59.999999999Z"})
-    @DisplayName("instants from year 0001 to the last of 9999 are accepted")
+            "9999-12-31T23:59:59.999999Z"})
+    @DisplayName("instants from year 0001 to the last microsecond of 9999 are accepted")
     void instantsInsideTheFourDigitYearRangeAreAccepted(String instant) {
         assertThatCode(() -> scheduledAt(Instant.parse(instant))).doesNotThrowAnyException();
     }
@@ -44,12 +44,13 @@ class JobSubmissionTest {
             "0000-12-31T23:59:59.999999999Z",
             "-4713-01-01T00:00:00Z",
             "-100000-01-01T00:00:00Z",
+            "9999-12-31T23:59:59.999999001Z",
             "+10000-01-01T00:00:00Z",
             "+294277-01-01T00:00:00Z",
             "+300000-01-01T00:00:00Z",
             "-1000000000-01-01T00:00:00Z",
             "+1000000000-12-31T23:59:59.999999999Z"})
-    @DisplayName("instants outside years 0001 to 9999 are rejected, and the message gives the range")
+    @DisplayName("instants outside the supported range are rejected, and the message gives the range")
     void instantsOutsideTheRangeAreRejectedWithTheRangeInTheMessage(String instant) {
         assertThatThrownBy(() -> scheduledAt(Instant.parse(instant)))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -60,10 +61,10 @@ class JobSubmissionTest {
     }
 
     @Test
-    @DisplayName("the bounds are the first and last instants of years 0001 and 9999")
+    @DisplayName("the bounds are the first and last microseconds of years 0001 and 9999")
     void boundsAreTheEdgesOfTheFourDigitYears() {
         assertThat(JobSubmission.EARLIEST_SCHEDULED_AT).isEqualTo("0001-01-01T00:00:00Z");
-        assertThat(JobSubmission.LATEST_SCHEDULED_AT).isEqualTo("9999-12-31T23:59:59.999999999Z");
+        assertThat(JobSubmission.LATEST_SCHEDULED_AT).isEqualTo("9999-12-31T23:59:59.999999Z");
     }
 
     @Test

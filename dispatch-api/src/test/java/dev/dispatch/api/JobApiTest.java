@@ -168,7 +168,7 @@ class JobApiTest {
                     .andExpect(jsonPath("$.title").value("Invalid request"))
                     .andExpect(jsonPath("$.detail").value(Matchers.startsWith(
                             "scheduledAt must be between 0001-01-01T00:00:00Z and "
-                                    + "9999-12-31T23:59:59.999999999Z: ")));
+                                    + "9999-12-31T23:59:59.999999Z: ")));
         }
         assertThat(store.countsByState().values()).containsOnly(0L);
     }

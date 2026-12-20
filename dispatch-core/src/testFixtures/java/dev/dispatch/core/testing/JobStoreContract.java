@@ -116,10 +116,52 @@ public abstract class JobStoreContract {
         }
 
         @Test
+        @DisplayName("a fractional microsecond schedule waits for the next whole microsecond")
+        void scheduleNeverRoundsEarly() {
+            Instant due = now().plusNanos(1000);
+            Job job = store.insert(new JobSubmission("send-email", "{}", 0, 3, now().plusNanos(400)), now());
+            assertThat(job.scheduledAt()).isEqualTo(due);
+            assertThat(reload(job)).isEqualTo(job);
+            assertThat(store.promoteDueJobs(due.minusNanos(1), 1)).isZero();
+            assertThat(store.promoteDueJobs(due, 1)).isOne();
+            assertThat(store.claim(WORKER, 1, LEASE, due.minusNanos(1))).isEmpty();
+            assertThat(store.claim(WORKER, 1, LEASE, due)).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("immediate jobs stay due and a lease lasts at least its full duration")
+        void fractionalLease() {
+            Instant start = now().plusNanos(800);
+            Job job = store.insert(JobSubmission.of("send-email", "{}"), start);
+            assertThat(job.createdAt()).isEqualTo(now());
+            assertThat(reload(job)).isEqualTo(job);
+            Job running = store.claim(WORKER, 1, Duration.ofNanos(400), start).getFirst();
+            Instant expiry = now().plusNanos(2000);
+            assertThat(running.lockedUntil()).isEqualTo(expiry);
+            assertThat(reload(job)).isEqualTo(running);
+            assertThat(store.reclaimExpiredLeases(expiry.minusNanos(1), 1)).isZero();
+            assertThat(store.reclaimExpiredLeases(expiry, 1)).isOne();
+        }
+
+        @Test
+        @DisplayName("retry deadlines round up after adding the backoff to the full clock reading")
+        void fractionalBackoff() {
+            Job job = insertDue();
+            Lease lease = store.claim(WORKER, 1, LEASE, now()).getFirst().lease();
+            Job failed = store.fail(lease, "error", RetryPolicy.fixed(Duration.ofNanos(400)),
+                    now().plusNanos(800)).orElseThrow();
+            Instant due = now().plusNanos(2000);
+            assertThat(failed.scheduledAt()).isEqualTo(due);
+            assertThat(reload(job)).isEqualTo(failed);
+            assertThat(store.promoteDueJobs(due.minusNanos(1), 1)).isZero();
+            assertThat(store.promoteDueJobs(due, 1)).isOne();
+        }
+
+        @Test
         @DisplayName("scheduledAt at both ends of the four-digit-year range round-trips exactly")
         void scheduledAtRangeEdgesRoundTrip() {
             Instant earliest = Instant.parse("0001-01-01T00:00:00Z");
-            Instant latest = Instant.parse("9999-12-31T23:59:59Z");
+            Instant latest = Instant.parse("9999-12-31T23:59:59.999999Z");
 
             Job early = store.insert(new JobSubmission("send-email", "{}", 0, 3, earliest), now());
             Job late = store.insert(new JobSubmission("send-email", "{}", 0, 3, latest), now());

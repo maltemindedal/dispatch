@@ -116,6 +116,15 @@ class RestContractTest {
     }
 
     @Test
+    @DisplayName("POST /jobs returns the first whole microsecond at or after the requested instant")
+    void fractionalSchedule() {
+        Response r = post("""
+                {"type":"send-email","scheduledAt":"2027-01-01T00:00:00.999999001Z"}""");
+        assertThat(r.status()).isEqualTo(201);
+        assertThat(r.field("scheduledAt")).isEqualTo("2027-01-01T00:00:01Z");
+    }
+
+    @Test
     @DisplayName("POST /jobs with only a type takes the documented defaults and an empty payload")
     void submitMinimal() {
         Response r = post("{\"type\":\"resize-image\",\"scheduledAt\":\"" + FUTURE + "\"}");

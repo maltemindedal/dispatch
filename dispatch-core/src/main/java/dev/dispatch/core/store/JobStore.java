@@ -9,6 +9,7 @@ import dev.dispatch.core.retry.RetryPolicy;
 import dev.dispatch.core.store.memory.InMemoryJobRows;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -132,7 +133,8 @@ public final class JobStore implements AutoCloseable {
         return rows.inExclusiveScope(scope -> {
             // Lease ids come from UUID.randomUUID, not from idGenerator. That source names jobs,
             // and tests feed it fixed or finite sequences that a claim must not use up.
-            List<Job> claimed = scope.matching(JobSelection.CLAIMABLE, now, limit).stream()
+            List<Job> claimed = scope.matching(JobSelection.CLAIMABLE,
+                            now.truncatedTo(ChronoUnit.MICROS), limit).stream()
                     .map(job -> job.claimedBy(workerId, UUID.randomUUID(), now, visibilityTimeout))
                     .toList();
             scope.write(claimed);
@@ -267,7 +269,7 @@ public final class JobStore implements AutoCloseable {
             return 0;
         }
         return rows.inExclusiveScope(scope -> {
-            List<Job> due = scope.matching(selection, now, limit);
+            List<Job> due = scope.matching(selection, now.truncatedTo(ChronoUnit.MICROS), limit);
             scope.write(due.stream().map(transition).toList());
             return due.size();
         });

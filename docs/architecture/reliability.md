@@ -26,8 +26,16 @@ until that transaction ends. The handler runs outside it. A later claim can take
 after a retry or reclaim.
 
 The in-memory adapter holds a `ReentrantLock` across the scope. Both adapters render the same
-`JobSelection`. They differ in rollback and timestamp precision. See
+`JobSelection`. They differ in rollback and contention. See
 [store differences](limitations.md#store-differences).
+
+## Time precision
+
+All stores use whole microseconds. The engine rounds clock readings down for timestamps and
+selection. It rounds requested schedules, lease deadlines and positive retry deadlines up.
+This keeps a database driver from making a job due early. A deadline can move later by up to
+999 nanoseconds. The engine adds durations before rounding. Immediate submissions, manual
+retries, reclaims and zero backoffs stay due at the current clock reading.
 
 ## Delivery and attempts
 

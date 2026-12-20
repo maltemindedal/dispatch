@@ -59,13 +59,9 @@ the proposed order of work.
 
 ## Store differences
 
-The same `JobStoreContract` runs on all three stores. Keep these differences in mind when
-reproducing a failure.
-
-| Behaviour | In memory | H2 and PostgreSQL |
-| --- | --- | --- |
-| Failed scope | The lock excludes peers but does not undo writes. | JDBC attempts rollback and requests abort if that fails. See [rollback safety](readiness.md#jdbc-rollback-safety). |
-| Due time | An `Instant` retains nanoseconds. | Both databases rounded a schedule 400 ns after a whole second back to that second. A sweep at that second promoted it. |
+The same `JobStoreContract` runs on all three stores. In memory, the lock excludes peers
+but does not undo writes. JDBC attempts rollback and requests abort if that fails.
+See [rollback safety](readiness.md#jdbc-rollback-safety).
 
 For contention, use PostgreSQL. H2 can return an empty claim where PostgreSQL skips a busy
 row and claims the next available one. Ordinary JDBC reads and listings do not take exclusive
