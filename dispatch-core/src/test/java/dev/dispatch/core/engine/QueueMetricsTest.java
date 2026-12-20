@@ -46,6 +46,40 @@ class QueueMetricsTest {
     }
 
     @Test
+    @DisplayName("a concurrent reader cannot mix the total time and count of different runs")
+    void concurrentAverage() throws InterruptedException {
+        Duration elapsed = Duration.ofMillis(1);
+        metrics.jobStarted();
+        metrics.jobFinished(elapsed);
+        AtomicBoolean stop = new AtomicBoolean();
+        Thread writer = new Thread(() -> {
+            while (!stop.get()) {
+                metrics.jobStarted();
+                metrics.jobFinished(elapsed);
+            }
+        });
+        writer.start();
+        try {
+            for (int i = 0; i < 100_000; i++) {
+                assertThat(metrics.averageExecutionMillis()).isEqualTo(1.0);
+            }
+        } finally {
+            stop.set(true);
+            writer.join();
+        }
+    }
+
+    @Test
+    @DisplayName("the mean stays positive when total worker time exceeds a long in nanoseconds")
+    void cumulativeTimeOverflow() {
+        metrics.jobStarted();
+        metrics.jobFinished(Duration.ofDays(60_000));
+        metrics.jobStarted();
+        metrics.jobFinished(Duration.ofDays(70_000));
+        assertThat(metrics.averageExecutionMillis()).isEqualTo((double) Duration.ofDays(65_000).toMillis());
+    }
+
+    @Test
     @DisplayName("a run whose result was never recorded still counts as a run in the average")
     void unrecordedRunsAreAveragedToo() {
         // The lease was lost after the handler finished, so neither succeeded nor failedAttempts

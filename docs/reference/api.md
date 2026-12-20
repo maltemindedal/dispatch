@@ -165,7 +165,7 @@ The response separates cluster-wide facts from process-local ones:
 | `leasesLost` | Results that could not be recorded because the lease was gone. |
 | `inFlight` | Attempts currently executing on this instance, including outcome recording. |
 | `failureRate` | `failedAttempts / (failedAttempts + succeeded)`, or zero when both are zero. A job that fails twice then succeeds contributes two failures and one success. |
-| `averageExecutionMs` | Mean wall time of a run, in milliseconds with the fraction: from the start of the attempt until its outcome was recorded, so it includes the store round trip, not only the handler. |
+| `averageExecutionMs` | Running mean in milliseconds, including fractions. Each finished run contributes once, including time spent recording the outcome even if the write failed or the lease was lost. |
 
 ## The job resource
 

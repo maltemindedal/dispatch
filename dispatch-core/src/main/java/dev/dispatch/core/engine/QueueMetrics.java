@@ -4,6 +4,7 @@ import dev.dispatch.core.store.JobStore;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Counters for what this process has done since it started.
@@ -25,9 +26,11 @@ public final class QueueMetrics {
     private final LongAdder deadLettered = new LongAdder();
     private final LongAdder leasesReclaimed = new LongAdder();
     private final LongAdder leasesLost = new LongAdder();
-    private final LongAdder executionNanos = new LongAdder();
-    private final LongAdder runsFinished = new LongAdder();
     private final AtomicInteger inFlight = new AtomicInteger();
+
+    private final ReentrantLock timing = new ReentrantLock();
+    private long runsFinished;
+    private double meanMillis;
 
     void jobSubmitted() {
         submitted.increment();
@@ -47,8 +50,15 @@ public final class QueueMetrics {
      */
     void jobFinished(Duration elapsed) {
         inFlight.decrementAndGet();
-        executionNanos.add(elapsed.toNanos());
-        runsFinished.increment();
+        double millis = elapsed.getSeconds() * 1_000.0 + elapsed.getNano() / 1_000_000.0;
+        timing.lock();
+        try {
+            // Update the mean directly. Total nanoseconds across all workers can overflow.
+            runsFinished++;
+            meanMillis += (millis - meanMillis) / runsFinished;
+        } finally {
+            timing.unlock();
+        }
     }
 
     void jobSucceeded() {
@@ -150,7 +160,11 @@ public final class QueueMetrics {
      * every run that finished, whether or not its result was recorded.
      */
     public double averageExecutionMillis() {
-        long runs = runsFinished.sum();
-        return runs == 0 ? 0.0 : executionNanos.sum() / 1_000_000.0 / runs;
+        timing.lock();
+        try {
+            return meanMillis;
+        } finally {
+            timing.unlock();
+        }
     }
 }
