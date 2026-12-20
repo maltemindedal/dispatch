@@ -206,6 +206,31 @@ class RestContractTest {
     }
 
     @Test
+    @DisplayName("POST /jobs reserves one attempt for the initial claim")
+    void retryBudgetBoundary() {
+        Response accepted = post("{\"type\":\"send-email\",\"maxRetries\":2147483646,\"scheduledAt\":\""
+                + FUTURE + "\"}");
+        assertThat(accepted.status()).isEqualTo(201);
+        assertThat(accepted.normalized())
+                .contains("\"maxRetries\":2147483646,\"attempt\":0,\"retriesRemaining\":2147483646");
+
+        Response refused = post("{\"type\":\"send-email\",\"maxRetries\":2147483647}");
+        assertThat(refused.status()).isEqualTo(400);
+        assertThat(refused.normalized()).isEqualTo("{\"type\":\"about:blank\",\"title\":\"Invalid request\","
+                + "\"status\":400,\"detail\":\"The request body failed validation\",\"instance\":\"/jobs\","
+                + "\"errors\":{\"maxRetries\":\"maxRetries must be at most 2147483646\"}}");
+    }
+
+    @Test
+    @DisplayName("POST /jobs rejects an unstorable type before looking up its handler")
+    void invalidTypeText() {
+        assertProblem(post("{\"type\":\"bad\\u0000id\"}"), 400, "Invalid request",
+                "type must not contain NUL characters", "/jobs");
+        assertProblem(post("{\"type\":\"bad\\uD800\"}"), 400, "Invalid request",
+                "type must not contain unpaired surrogates", "/jobs");
+    }
+
+    @Test
     @DisplayName("POST /jobs for a type nobody handles is 422 problem+json")
     void submitUnknownType() {
         Response r = post("{\"type\":\"nope\",\"scheduledAt\":\"" + FUTURE + "\"}");

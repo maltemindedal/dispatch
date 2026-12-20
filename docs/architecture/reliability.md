@@ -70,8 +70,10 @@ over each other's leases after a manual retry.
 ## Visibility timeout
 
 Claiming sets `locked_until` to `now + visibilityTimeout`, [rounded up](#time-precision).
-If a worker is killed mid-job, the row
-sits in `RUNNING` with a lease nobody will ever release, and the maintenance sweeper on any
+The timeout must be positive. Direct calls to `JobStore.claim` reject a zero or negative
+timeout before spending an attempt.
+
+If a worker is killed mid-job, the row stays in `RUNNING`. The maintenance sweeper on any
 instance can reclaim it once the deadline passes.
 
 The reclaimed attempt still counts against the retry budget. That is deliberate: a job that
@@ -85,6 +87,10 @@ Set `visibility-timeout` comfortably above your slowest handler. Too short and h
 run twice; too long and crash recovery crawls.
 
 ## Retries and backoff
+
+The attempt counter is a signed 32-bit integer. The first claim uses one attempt, so a new
+job can request at most 2,147,483,646 retries. Older rows keep their stored budget.
+`Job.maxAttempts()` caps the total at 2,147,483,647 for both failures and expired leases.
 
 On failure the attempt counter has already been incremented (that happened at claim time), so the
 only decision left is whether any budget remains. If yes: `FAILED`, with `scheduled_at` set to

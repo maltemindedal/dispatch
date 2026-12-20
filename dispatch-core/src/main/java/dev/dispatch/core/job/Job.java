@@ -1,5 +1,7 @@
 package dev.dispatch.core.job;
 
+import dev.dispatch.core.internal.ClaimRules;
+import dev.dispatch.core.internal.JobText;
 import dev.dispatch.core.retry.RetryPolicy;
 import java.time.Duration;
 import java.time.Instant;
@@ -98,10 +100,14 @@ public record Job(
                 null);
     }
 
+    /** Older rows may request one more attempt than the counter can hold. */
+    public int maxAttempts() {
+        return Math.min(maxRetries, JobSubmission.MAX_RETRIES) + 1;
+    }
+
     /** Retries still available after the attempts started so far. Never negative. */
     public int retriesRemaining() {
-        int used = Math.max(0, attempt - 1);
-        return Math.max(0, maxRetries - used);
+        return Math.max(0, maxAttempts() - Math.max(1, attempt));
     }
 
     /** True once the current attempt has burned the whole retry budget. */
@@ -163,10 +169,10 @@ public record Job(
      */
     public Job claimedBy(String workerId, UUID leaseId, Instant now, Duration visibilityTimeout) {
         JobState next = Transition.CLAIM.applyTo(state);
+        ClaimRules.validate(workerId, visibilityTimeout);
         return new Job(id, type, payload, priority, maxRetries, attempt + 1, next,
                 scheduledAt, createdAt, now, now.plus(visibilityTimeout),
-                Objects.requireNonNull(workerId, "workerId"),
-                Objects.requireNonNull(leaseId, "leaseId"), lastError);
+                workerId, Objects.requireNonNull(leaseId, "leaseId"), lastError);
     }
 
     /** RUNNING -> COMPLETED: releases the lease. */
@@ -185,14 +191,14 @@ public record Job(
         JobState next = Transition.FAIL.applyTo(state);
         return new Job(id, type, payload, priority, maxRetries, attempt, next,
                 Objects.requireNonNull(retryAt, "retryAt"), createdAt, now, null, null, null,
-                error);
+                JobText.error(error));
     }
 
     /** RUNNING -> DEAD: releases the lease and dead-letters the job. */
     public Job deadLettered(String error, Instant now) {
         JobState next = Transition.DEAD_LETTER.applyTo(state);
         return new Job(id, type, payload, priority, maxRetries, attempt, next,
-                scheduledAt, createdAt, now, null, null, null, error);
+                scheduledAt, createdAt, now, null, null, null, JobText.error(error));
     }
 
     /**

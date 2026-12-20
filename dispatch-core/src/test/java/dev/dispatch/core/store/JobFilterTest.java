@@ -48,6 +48,13 @@ class JobFilterTest {
     }
 
     @Test
+    @DisplayName("an unpaired surrogate cannot turn into a different type in a database query")
+    void unpairedSurrogate() {
+        assertThatThrownBy(() -> JobFilter.byType("bad\uD800"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("type");
+    }
+
+    @Test
     @DisplayName("withLimit and withOffset keep the rest of the filter")
     void withersKeepTheRest() {
         JobFilter filter = JobFilter.byState(JobState.PENDING).withLimit(5).withOffset(10);

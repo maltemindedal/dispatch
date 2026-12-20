@@ -1,5 +1,6 @@
 package dev.dispatch.core.store;
 
+import dev.dispatch.core.internal.JobText;
 import dev.dispatch.core.job.JobState;
 
 /**
@@ -22,11 +23,7 @@ public record JobFilter(JobState state, String type, int limit, int offset) {
         if (offset < 0) {
             throw new IllegalArgumentException("offset must not be negative: " + offset);
         }
-        // No store can hold a NUL in text, so nothing could match; PostgreSQL rejects the query
-        // outright, which the caller would see as a storage failure instead of a bad argument.
-        if (type != null && type.indexOf('\u0000') >= 0) {
-            throw new IllegalArgumentException("type must not contain NUL characters");
-        }
+        JobText.requireStorable("type", type);
     }
 
     public static JobFilter all() {

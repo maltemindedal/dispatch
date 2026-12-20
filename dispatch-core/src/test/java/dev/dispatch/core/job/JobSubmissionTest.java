@@ -21,6 +21,15 @@ class JobSubmissionTest {
     }
 
     @Test
+    @DisplayName("the retry budget must leave room for the first attempt")
+    void retryBudgetFitsAttemptCounter() {
+        int limit = Integer.MAX_VALUE - 1;
+        assertThat(new JobSubmission("test", "{}", 0, limit, null).maxRetries()).isEqualTo(limit);
+        assertThatThrownBy(() -> new JobSubmission("test", "{}", 0, Integer.MAX_VALUE, null))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("maxRetries");
+    }
+
+    @Test
     @DisplayName("no scheduledAt means as soon as possible")
     void nullScheduleIsAccepted() {
         assertThat(scheduledAt(null).scheduledAt()).isNull();
@@ -74,6 +83,21 @@ class JobSubmissionTest {
                 "send-email", "{}", Duration.ofDays(365L * 9000), NOW))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("scheduledAt must be between");
+    }
+
+    @Test
+    @DisplayName("direct submissions refuse lossy text while preserving literal JSON escapes")
+    void textMustRoundTrip() {
+        for (String value : new String[] {"a\u0000b", "a\uD800", "\uDC00b"}) {
+            assertThatThrownBy(() -> JobSubmission.of(value, "{}"))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("type");
+            assertThatThrownBy(() -> JobSubmission.of("test", value))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("payload");
+        }
+        assertThatThrownBy(() -> JobSubmission.of("t".repeat(256), "{}"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("255");
+        String escaped = "\"\\u0000\\uD800\"";
+        assertThat(JobSubmission.of("test", escaped).payload()).isEqualTo(escaped);
     }
 
     @Test

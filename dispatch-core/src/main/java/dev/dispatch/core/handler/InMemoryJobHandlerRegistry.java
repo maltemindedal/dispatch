@@ -1,5 +1,6 @@
 package dev.dispatch.core.handler;
 
+import dev.dispatch.core.internal.JobText;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -19,7 +20,7 @@ public final class InMemoryJobHandlerRegistry implements JobHandlerRegistry {
      *         the kind of thing you discover in production, so it is refused here
      */
     public InMemoryJobHandlerRegistry register(String type, JobHandler handler) {
-        Objects.requireNonNull(type, "type");
+        JobText.requireName("type", type);
         Objects.requireNonNull(handler, "handler");
         JobHandler previous = handlers.putIfAbsent(type, handler);
         if (previous != null) {
@@ -30,7 +31,8 @@ public final class InMemoryJobHandlerRegistry implements JobHandlerRegistry {
 
     /** Explicit override, for tests and hot-swapping. */
     public InMemoryJobHandlerRegistry replace(String type, JobHandler handler) {
-        handlers.put(Objects.requireNonNull(type, "type"), Objects.requireNonNull(handler, "handler"));
+        JobText.requireName("type", type);
+        handlers.put(type, Objects.requireNonNull(handler, "handler"));
         return this;
     }
 

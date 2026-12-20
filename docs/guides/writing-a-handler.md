@@ -21,6 +21,11 @@ JobHandlerRegistration generateReport(ReportService reports) {
 That is the complete integration point. Handlers stay plain `JobHandler` lambdas with no Spring in
 them. The registration record keeps the framework out of `dispatch-core`.
 
+Use a nonblank type of at most 255 UTF-16 code units. The registry and `JobSubmission`
+reject NUL and unpaired surrogates in a type. Java callers can pass a null payload or
+a string. The engine stores the string as supplied, so escape NUL and unpaired surrogates
+in JSON first. The [HTTP API](../reference/api.md#post-jobs) handles this for you.
+
 An unknown type at submission gets `422`. A worker that claims a type it lacks spends an
 attempt and follows normal retry rules. Register new types on all workers before enabling
 submissions. See [ADR 0001](../adr/0001-unknown-job-type-policy.md).
@@ -53,9 +58,13 @@ submissions. See [ADR 0001](../adr/0001-unknown-job-type-policy.md).
 | `leaseExpiresAt()`, `leaseExpired(now)` | The visibility deadline. Long-running handlers should check this and bail out rather than plough on past their lease. |
 | `isCancelled()` | Reports whether graceful shutdown has interrupted this thread. Poll it in tight non-blocking loops; blocking calls get the interrupt directly. |
 
-The worker logs the failure and tries to store its description in `lastError` (up to 2000
-characters). Clients can read that field even after a later success. Keep secrets and personal
-data out of exception messages and logs.
+The worker logs a failure description and tries to store it in `lastError`. The description
+fits in 2,000 UTF-16 code units, including the exception name. Truncation keeps surrogate
+pairs intact. A NUL or unpaired surrogate becomes the replacement character (U+FFFD).
+If `getMessage()` throws a runtime exception, the worker uses the exception class name.
+
+Clients can read `lastError` even after a later success. Keep secrets and personal data out
+of exception messages and logs.
 
 ## The bundled simulators
 

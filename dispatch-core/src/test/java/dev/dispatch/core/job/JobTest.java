@@ -22,6 +22,17 @@ class JobTest {
     }
 
     @Test
+    @DisplayName("a claim needs a positive timeout and a valid worker id")
+    void claimRequiresValidLease() {
+        Job job = pendingJob(3);
+        UUID id = UUID.randomUUID();
+        assertThatThrownBy(() -> job.claimedBy("worker", id, NOW, Duration.ZERO))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("visibilityTimeout");
+        assertThatThrownBy(() -> job.claimedBy(" ", id, NOW, LEASE))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("workerId");
+    }
+
+    @Test
     @DisplayName("a claim opens a lease, counts the attempt and names the holder")
     void claimOpensLease() {
         UUID leaseId = UUID.randomUUID();
@@ -32,6 +43,20 @@ class JobTest {
         assertThat(claimed.lockedBy()).isEqualTo("worker-1");
         assertThat(claimed.lockedUntil()).isEqualTo(NOW.plus(LEASE));
         assertThat(claimed.leaseId()).isEqualTo(leaseId);
+    }
+
+    @Test
+    @DisplayName("a legacy oversized budget stops at the last representable attempt")
+    void legacyBudgetCannotOverflow() {
+        Job pending = new Job(UUID.randomUUID(), "test", "{}", 0, Integer.MAX_VALUE,
+                Integer.MAX_VALUE - 1, JobState.PENDING, NOW, NOW, NOW, null, null, null, null);
+        assertThat(pending.retriesRemaining()).isOne();
+        Job last = pending.claimedBy("worker", UUID.randomUUID(), NOW, LEASE);
+        assertThat(last.maxAttempts()).isEqualTo(Integer.MAX_VALUE);
+        assertThat(last.attempt()).isEqualTo(Integer.MAX_VALUE);
+        assertThat(last.retriesRemaining()).isZero();
+        assertThat(last.attemptFailed("failed", RetryPolicy.fixed(LEASE), NOW).state()).isEqualTo(JobState.DEAD);
+        assertThat(last.reclaimed(NOW.plus(LEASE)).state()).isEqualTo(JobState.DEAD);
     }
 
     @Test

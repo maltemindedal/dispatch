@@ -210,6 +210,33 @@ public abstract class JobStoreContract {
     class Claim {
 
         @Test
+        @DisplayName("a nonpositive visibility timeout cannot spend an attempt")
+        void invalidVisibilityTimeout() {
+            Job job = insertDue();
+            for (Duration timeout : List.of(Duration.ZERO, Duration.ofNanos(-1))) {
+                assertThatThrownBy(() -> store.claim(WORKER, 1, timeout, now()))
+                        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("visibilityTimeout");
+                assertThat(reload(job)).isEqualTo(job);
+            }
+            assertThat(store.claim(WORKER, 1, LEASE, now()).getFirst().attempt()).isOne();
+        }
+
+        @Test
+        @DisplayName("a rejected worker id spends no attempt and a valid boundary id keeps its lease")
+        void workerIdRoundTrip() {
+            String name = "t".repeat(253) + "😀";
+            Job job = store.insert(JobSubmission.of(name, "😀"), now());
+            for (String worker : List.of("bad\uD800", "bad\u0000id", "w".repeat(256), " ")) {
+                assertThatThrownBy(() -> store.claim(worker, 1, LEASE, now()))
+                        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("workerId");
+                assertThat(reload(job)).isEqualTo(job);
+            }
+            Job claimed = store.claim(name, 1, LEASE, now()).getFirst();
+            assertThat(reload(job)).isEqualTo(claimed);
+            assertThat(store.complete(claimed.lease(), now())).isPresent();
+        }
+
+        @Test
         @DisplayName("takes a PENDING job, opens a lease and counts the attempt")
         void takesPendingJob() {
             Job job = insertDue();
@@ -438,6 +465,26 @@ public abstract class JobStoreContract {
             // The claim that actually holds the lease still can.
             assertThat(store.complete(retried.lease(), now())).isPresent();
             assertThat(reload(job).state()).isEqualTo(JobState.COMPLETED);
+        }
+
+        @Test
+        @DisplayName("malformed error text cannot prevent a retry or a permanent dead letter")
+        void errorTextRoundTrips() {
+            Job job = insertDue();
+            String error = "bad\u0000input \uD800! \uDC00? 😀";
+            String expected = "bad\uFFFDinput \uFFFD! \uFFFD? 😀";
+            Lease first = store.claim(WORKER, 1, LEASE, now()).getFirst().lease();
+            Job failed = store.fail(first, error, RetryPolicy.immediate(), now()).orElseThrow();
+            assertThat(failed.state()).isEqualTo(JobState.FAILED);
+            assertThat(failed.lastError()).isEqualTo(expected);
+            assertThat(reload(job)).isEqualTo(failed);
+
+            assertThat(store.promoteDueJobs(now(), 1)).isOne();
+            Lease second = store.claim(WORKER, 1, LEASE, now()).getFirst().lease();
+            Job dead = store.deadLetter(second, error, now()).orElseThrow();
+            assertThat(dead.state()).isEqualTo(JobState.DEAD);
+            assertThat(dead.lastError()).isEqualTo(expected);
+            assertThat(reload(job)).isEqualTo(dead);
         }
 
         @Test
