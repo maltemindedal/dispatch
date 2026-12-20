@@ -338,6 +338,29 @@ class RestContractTest {
     // ------------------------------------------------------------------ read
 
     @Test
+    @DisplayName("both reads preserve the full stored text when it contains a second value")
+    void storedTextOnBothReads() {
+        Job job = store.insert(JobSubmission.of("send-email", "1 2"), clock.instant());
+        Response single = get("/jobs/" + job.id());
+        assertThat(single.status()).isEqualTo(200);
+        assertThat(single.body()).contains("\"payload\":\"1 2\",");
+        assertThat(get("/jobs").body()).isEqualTo("[" + single.body() + "]");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {498, 499, 500})
+    @DisplayName("stored JSON leaves room for the job and list wrappers on both endpoints")
+    void storedDepth(int depth) {
+        String deep = "[".repeat(depth) + "]".repeat(depth);
+        Job job = store.insert(JobSubmission.of("send-email", deep), clock.instant());
+        Response single = get("/jobs/" + job.id());
+        assertThat(single.status()).isEqualTo(200);
+        String expected = depth <= 498 ? deep : "\"" + deep + "\"";
+        assertThat(single.body()).contains("\"payload\":" + expected + ",");
+        assertThat(get("/jobs").body()).isEqualTo("[" + single.body() + "]");
+    }
+
+    @Test
     @DisplayName("GET /jobs/{id} returns the stored job; unknown id is 404, bad id is 400")
     void getJob() {
         String id = post("{\"type\":\"send-email\",\"payload\":{\"k\":\"v\"},\"scheduledAt\":\""

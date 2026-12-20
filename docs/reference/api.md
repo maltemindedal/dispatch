@@ -185,8 +185,10 @@ The response separates cluster-wide facts from process-local ones:
 
 Notes:
 
-- `payload` comes back as real JSON, not an escaped string. A stored payload that no longer
-  parses (hand-edited, older version) is returned as a JSON string rather than breaking the read.
+- `payload` comes back as JSON. For older rows and Java submissions, both reads return the
+  original text as a JSON string if the payload is blank, malformed, contains duplicate names
+  or extra values, overflows double precision or exceeds the response depth limit. The current
+  writer allows 500 levels. The list and job use two, leaving 498 for the payload.
 - `retriesRemaining` is computed so callers don't do the `maxRetries`/`attempt` arithmetic.
 - `attempt` counts claims in the current budget. A manual retry resets it to `0`.
 - `lastError` can survive manual retry and later success. Read `state` for the current outcome.
