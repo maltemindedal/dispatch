@@ -107,6 +107,39 @@ class ExponentialBackoffRetryPolicyTest {
     }
 
     @Test
+    @DisplayName("growth, the cap and jitter preserve fractions of a millisecond")
+    void fractionalBackoff() {
+        Duration base = Duration.ofNanos(500_000);
+        Duration cap = Duration.ofNanos(1_250_000);
+        ExponentialBackoffRetryPolicy plain = new ExponentialBackoffRetryPolicy(base, 2, cap, 0);
+        assertThat(plain.backoffAfter(1)).isEqualTo(base);
+        assertThat(plain.backoffAfter(2)).isEqualTo(Duration.ofMillis(1));
+        assertThat(plain.backoffAfter(3)).isEqualTo(cap);
+        ExponentialBackoffRetryPolicy jitter =
+                new ExponentialBackoffRetryPolicy(base, 2, cap, 0.5, () -> fixedRandom(0));
+        assertThat(jitter.backoffAfter(1)).isEqualTo(base.dividedBy(2));
+        assertThat(jitter.backoffAfter(3)).isEqualTo(cap.dividedBy(2));
+    }
+
+    @Test
+    @DisplayName("a distant cap cannot overflow the calculation of a short delay")
+    void distantCap() {
+        Duration cap = Duration.ofSeconds(Long.MAX_VALUE);
+        ExponentialBackoffRetryPolicy policy =
+                new ExponentialBackoffRetryPolicy(Duration.ofSeconds(1), 2, cap, 0);
+        assertThat(policy.backoffAfter(2)).isEqualTo(Duration.ofSeconds(2));
+        assertThat(policy.backoffAfter(2000)).isEqualTo(cap);
+    }
+
+    @Test
+    @DisplayName("a zero base stays immediate even when the growth factor overflows")
+    void zeroBase() {
+        ExponentialBackoffRetryPolicy policy =
+                new ExponentialBackoffRetryPolicy(Duration.ZERO, 2, Duration.ofMinutes(1), 0);
+        assertThat(policy.backoffAfter(2000)).isZero();
+    }
+
+    @Test
     @DisplayName("the defaults are 1s doubling, capped at a minute")
     void defaults() {
         ExponentialBackoffRetryPolicy policy = ExponentialBackoffRetryPolicy.defaults();

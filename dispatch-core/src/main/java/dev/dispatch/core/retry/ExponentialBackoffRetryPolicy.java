@@ -1,5 +1,7 @@
 package dev.dispatch.core.retry;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.concurrent.ThreadLocalRandom;
@@ -24,6 +26,7 @@ import java.util.random.RandomGenerator;
  */
 public final class ExponentialBackoffRetryPolicy implements RetryPolicy {
 
+    private static final BigDecimal NANOS_PER_SECOND = BigDecimal.valueOf(1_000_000_000);
     private static final Duration DEFAULT_BASE_DELAY = Duration.ofSeconds(1);
     private static final double DEFAULT_MULTIPLIER = 2.0;
     private static final Duration DEFAULT_MAX_DELAY = Duration.ofMinutes(1);
@@ -89,32 +92,42 @@ public final class ExponentialBackoffRetryPolicy implements RetryPolicy {
 
     @Override
     public Duration backoffAfter(int attempt) {
+        Duration ceiling = ceilingFor(attempt);
+        if (ceiling.isZero() || jitterFactor == 0) {
+            return ceiling;
+        }
+        double factor = 1.0 - jitterFactor + jitterFactor * random.get().nextDouble();
+        return scale(ceiling, factor, ceiling);
+    }
+
+    /** The undithered delay for this attempt, before applying jitter. */
+    public Duration ceilingFor(int attempt) {
         if (attempt < 1) {
             throw new IllegalArgumentException("attempt must be >= 1: " + attempt);
         }
-        long ceilingMillis = ceilingMillis(attempt);
-        if (ceilingMillis == 0L) {
-            return Duration.ZERO;
-        }
-        double factor = 1.0 - jitterFactor + jitterFactor * random.get().nextDouble();
-        return Duration.ofMillis(Math.max(0L, Math.round(ceilingMillis * factor)));
+        return scale(baseDelay, Math.pow(multiplier, attempt - 1.0), maxDelay);
     }
 
-    /** The undithered delay for this attempt: what jitter is applied to. Exposed for tests. */
-    public Duration ceilingFor(int attempt) {
-        return Duration.ofMillis(ceilingMillis(attempt));
+    // Duration can hold more nanoseconds than fit in a long. Clamp before narrowing
+    // and round only at nanosecond precision so short delays survive growth and jitter.
+    private static Duration scale(Duration delay, double factor, Duration cap) {
+        if (delay.isZero() || factor == 1) {
+            return delay;
+        }
+        if (Double.isInfinite(factor)) {
+            return cap;
+        }
+        BigDecimal scaled = nanos(delay).multiply(BigDecimal.valueOf(factor));
+        if (scaled.compareTo(nanos(cap)) >= 0) {
+            return cap;
+        }
+        BigDecimal[] parts = scaled.setScale(0, RoundingMode.HALF_UP).divideAndRemainder(NANOS_PER_SECOND);
+        return Duration.ofSeconds(parts[0].longValueExact(), parts[1].longValueExact());
     }
 
-    private long ceilingMillis(int attempt) {
-        // Computed in double to sidestep overflow; the clamp brings it back into range long before
-        // precision matters.
-        double growth = Math.pow(multiplier, attempt - 1.0);
-        double millis = baseDelay.toMillis() * growth;
-        long capped = maxDelay.toMillis();
-        if (Double.isInfinite(millis) || millis > capped) {
-            return capped;
-        }
-        return (long) millis;
+    private static BigDecimal nanos(Duration duration) {
+        return BigDecimal.valueOf(duration.getSeconds()).multiply(NANOS_PER_SECOND)
+                .add(BigDecimal.valueOf(duration.getNano()));
     }
 
     @Override

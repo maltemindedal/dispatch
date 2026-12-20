@@ -186,9 +186,8 @@ public final class JobQueue implements AutoCloseable {
 
     /**
      * Runs one dispatch cycle synchronously. It claims a batch, hands it to workers, and reports
-     * what it claimed. {@link #start()} does this on a thread of its own; a caller that wants to
-     * watch the queue move one batch at a time does it here instead, and never has to reason about
-     * a background dispatcher's timing.
+     * what the executor accepted. {@link #start()} runs this on a thread of its own.
+     * Drive it here to watch the queue move one batch at a time.
      *
      * <p>Use this <em>or</em> {@link #start()}, not both. The result's
      * {@link WorkerPool.DispatchResult#awaitCompletion} waits for this batch's handlers to finish.

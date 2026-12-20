@@ -21,7 +21,7 @@ class ClaimCapacityTest {
     @Test
     @DisplayName("reserve is capped at the batch size even when more permits are free")
     void reserveCapsAtBatchSize() throws Exception {
-        ClaimCapacity capacity = new ClaimCapacity(16);
+        ClaimCapacity capacity = new ClaimCapacity(16, () -> true);
 
         assertThat(capacity.reserve(8)).isEqualTo(8);
         assertThat(capacity.available()).isEqualTo(8);
@@ -30,7 +30,7 @@ class ClaimCapacityTest {
     @Test
     @DisplayName("reserve takes only what is free when the pool is nearly saturated")
     void reserveTakesWhatIsFree() throws Exception {
-        ClaimCapacity capacity = new ClaimCapacity(4);
+        ClaimCapacity capacity = new ClaimCapacity(4, () -> true);
 
         assertThat(capacity.reserve(8)).isEqualTo(4);
         assertThat(capacity.available()).isZero();
@@ -42,7 +42,7 @@ class ClaimCapacityTest {
         // Regression: the inline predecessor of this class drained every free permit but
         // returned at most claimBatchSize of them, so concurrency=16/batch=8 capped
         // in-flight work at 8.
-        ClaimCapacity capacity = new ClaimCapacity(16);
+        ClaimCapacity capacity = new ClaimCapacity(16, () -> true);
 
         int inFlight = capacity.reserve(8) + capacity.reserve(8);
 
@@ -53,7 +53,7 @@ class ClaimCapacityTest {
     @Test
     @DisplayName("permits are conserved across empty-claim, short-claim, and failure paths")
     void permitsAreConserved() throws Exception {
-        ClaimCapacity capacity = new ClaimCapacity(16);
+        ClaimCapacity capacity = new ClaimCapacity(16, () -> true);
 
         // Empty claim: everything reserved goes straight back.
         int budget = capacity.reserve(8);
@@ -77,7 +77,7 @@ class ClaimCapacityTest {
     @Test
     @DisplayName("reserve blocks when the pool is saturated and unblocks on release")
     void reserveBlocksWhenSaturated() throws Exception {
-        ClaimCapacity capacity = new ClaimCapacity(1);
+        ClaimCapacity capacity = new ClaimCapacity(1, () -> true);
         assertThat(capacity.reserve(1)).isEqualTo(1);
 
         CountDownLatch reserved = new CountDownLatch(1);
@@ -104,9 +104,9 @@ class ClaimCapacityTest {
     @Test
     @DisplayName("misuse is rejected loudly")
     void misuseIsRejected() {
-        assertThatThrownBy(() -> new ClaimCapacity(0))
+        assertThatThrownBy(() -> new ClaimCapacity(0, () -> true))
                 .isInstanceOf(IllegalArgumentException.class);
-        ClaimCapacity capacity = new ClaimCapacity(1);
+        ClaimCapacity capacity = new ClaimCapacity(1, () -> true);
         assertThatThrownBy(() -> capacity.reserve(0))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> capacity.release(-1))
