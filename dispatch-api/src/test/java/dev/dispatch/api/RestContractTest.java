@@ -17,6 +17,8 @@ import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -259,6 +261,50 @@ class RestContractTest {
                 "Invalid request", detail, "/jobs");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"type\":\"send-email\"} {\"type\":\"resize-image\"}",
+            "{\"type\":\"send-email\"} trailing",
+            "{\"type\":\"send-email\",\"type\":\"resize-image\"}",
+            "{\"type\":\"send-email\",\"payload\":[{\"n\":1,\"\\u006e\":2}]}"})
+    @DisplayName("POST /jobs rejects extra content and duplicate names before storing a job")
+    void ambiguousDocument(String body) {
+        assertProblem(post(body), 400, "Invalid request",
+                "The request body is missing or is not valid JSON of the expected shape", "/jobs");
+        assertThat(get("/jobs").body()).isEqualTo("[]");
+    }
+
+    @Test
+    @DisplayName("POST /jobs accepts whitespace and the same name in separate objects")
+    void unambiguousDocument() {
+        Response response = post("""
+                {"type":"send-email","payload":[{"n":1},{"n":2}],"scheduledAt":"%s"}
+                """.formatted(FUTURE));
+        assertThat(response.status()).isEqualTo(201);
+        assertThat(get(response.location()).body()).contains("\"payload\":[{\"n\":1},{\"n\":2}]");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "\"priority\":-1.9", "\"priority\":\"8\"", "\"priority\":\"\"",
+            "\"maxRetries\":-0.5", "\"maxRetries\":1e2", "\"maxRetries\":\"2\""})
+    @DisplayName("POST /jobs requires integer tokens for priority and maxRetries")
+    void integerFields(String field) {
+        assertProblem(post("{\"type\":\"send-email\"," + field + "}"), 400, "Invalid request",
+                "The request body is missing or is not valid JSON of the expected shape", "/jobs");
+        assertThat(get("/jobs").body()).isEqualTo("[]");
+    }
+
+    @Test
+    @DisplayName("POST /jobs keeps integer defaults for explicit null and allows decimals in payloads")
+    void integerDefaults() {
+        Response response = post("""
+                {"type":"send-email","priority":null,"maxRetries":null,"payload":[1.25,"2"],"scheduledAt":"%s"}
+                """.formatted(FUTURE));
+        assertThat(response.status()).isEqualTo(201);
+        assertThat(response.body()).contains("\"payload\":[1.25,\"2\"],\"priority\":0,\"maxRetries\":3,");
+    }
+
     @Test
     @DisplayName("POST /jobs refuses overflowing payload numbers even in nested arrays and objects")
     void payloadOverflow() {
@@ -290,6 +336,29 @@ class RestContractTest {
     }
 
     // ------------------------------------------------------------------ read
+
+    @Test
+    @DisplayName("both reads preserve the full stored text when it contains a second value")
+    void storedTextOnBothReads() {
+        Job job = store.insert(JobSubmission.of("send-email", "1 2"), clock.instant());
+        Response single = get("/jobs/" + job.id());
+        assertThat(single.status()).isEqualTo(200);
+        assertThat(single.body()).contains("\"payload\":\"1 2\",");
+        assertThat(get("/jobs").body()).isEqualTo("[" + single.body() + "]");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {498, 499, 500})
+    @DisplayName("stored JSON leaves room for the job and list wrappers on both endpoints")
+    void storedDepth(int depth) {
+        String deep = "[".repeat(depth) + "]".repeat(depth);
+        Job job = store.insert(JobSubmission.of("send-email", deep), clock.instant());
+        Response single = get("/jobs/" + job.id());
+        assertThat(single.status()).isEqualTo(200);
+        String expected = depth <= 498 ? deep : "\"" + deep + "\"";
+        assertThat(single.body()).contains("\"payload\":" + expected + ",");
+        assertThat(get("/jobs").body()).isEqualTo("[" + single.body() + "]");
+    }
 
     @Test
     @DisplayName("GET /jobs/{id} returns the stored job; unknown id is 404, bad id is 400")

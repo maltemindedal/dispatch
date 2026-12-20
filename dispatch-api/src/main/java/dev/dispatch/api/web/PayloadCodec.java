@@ -2,6 +2,10 @@ package dev.dispatch.api.web;
 
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.StreamReadConstraints;
+import tools.jackson.core.StreamReadFeature;
+import tools.jackson.core.json.JsonFactory;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.NullNode;
@@ -20,16 +24,21 @@ import tools.jackson.databind.node.StringNode;
 public class PayloadCodec {
 
     private final ObjectMapper objectMapper;
-
-    /**
-     * Reads what is already stored. The application's mapper carries the request size limit, and a
-     * row written before that limit existed may exceed it; it must still come back as the JSON it
-     * is. Jackson's own defaults apply here, as they did before the limit.
-     */
-    private final ObjectMapper storedReader = JsonMapper.builderWithJackson2Defaults().build();
+    private final ObjectMapper storedReader;
 
     public PayloadCodec(ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
+        // A stored row can predate the request limits. Reserve two levels in the response
+        // for the job and the list so both endpoints can return the same representation.
+        int responseDepth = objectMapper.tokenStreamFactory().streamWriteConstraints().getMaxNestingDepth();
+        int depth = Math.min(StreamReadConstraints.defaults().getMaxNestingDepth(), responseDepth - 2);
+        JsonFactory factory = JsonFactory.builderWithJackson2Defaults()
+                .streamReadConstraints(StreamReadConstraints.builder().maxNestingDepth(depth).build())
+                .build();
+        storedReader = JsonMapper.builder(factory).configureForJackson2()
+                .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+                .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                .build();
     }
 
     /** JSON from a request body to the string that gets stored. Null becomes {@code {}}. */
@@ -37,7 +46,9 @@ public class PayloadCodec {
         if (payload == null || payload.isNull()) {
             return "{}";
         }
-        requireFiniteNumbers(payload);
+        if (!hasFiniteNumbers(payload)) {
+            throw new IllegalArgumentException("Payload numbers must be finite");
+        }
         try {
             return escapeUnpairedSurrogates(objectMapper.writeValueAsString(payload));
         } catch (JacksonException e) {
@@ -47,14 +58,19 @@ public class PayloadCodec {
     }
 
     // Jackson would write a number that overflowed a double as a quoted string.
-    // The request parser bounds the depth of this tree.
-    private static void requireFiniteNumbers(JsonNode node) {
-        if (node.isFloatingPointNumber() && !Double.isFinite(node.doubleValue())) {
-            throw new IllegalArgumentException("Payload numbers must be finite");
+    // Both parsers bound the depth before this walk.
+    private static boolean hasFiniteNumbers(JsonNode node) {
+        if (node.isFloatingPointNumber()) {
+            return Double.isFinite(node.doubleValue());
         }
         if (node.isContainer()) {
-            node.forEach(PayloadCodec::requireFiniteNumbers);
+            for (JsonNode child : node) {
+                if (!hasFiniteNumbers(child)) {
+                    return false;
+                }
+            }
         }
+        return true;
     }
 
     /**
@@ -88,17 +104,19 @@ public class PayloadCodec {
     /**
      * Stored string back to JSON for a response.
      *
-     * <p>Anything that will not parse is returned as a JSON string rather than throwing. A payload
-     * written by an older version of the app, or by hand, must not be able to make
-     * {@code GET /jobs/{id}} fail. Being unable to read a job is far worse than seeing its
-     * payload quoted.
+     * <p>Keep the original text if it does not yield one value that fits both responses.
+     * A hand-written or older row should still be readable.
      */
     public JsonNode fromStoredPayload(String payload) {
         if (payload == null) {
             return NullNode.getInstance();
         }
         try {
-            return storedReader.readTree(payload);
+            JsonNode value = storedReader.readTree(payload);
+            if (value.isMissingNode() || !hasFiniteNumbers(value)) {
+                return StringNode.valueOf(payload);
+            }
+            return value;
         } catch (JacksonException e) {
             return StringNode.valueOf(payload);
         }

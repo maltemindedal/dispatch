@@ -36,13 +36,20 @@ can create a second job. A `201` confirms submission. See
 
 **Request body**
 
+Send one JSON object. Names must be unique within each object, including objects inside
+`payload`. Repeated names or extra content after the object return `400` before submission.
+Whitespace around the document is allowed.
+
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `type` | string, ≤ 255 UTF-16 code units | yes | Nonblank handler routing key. NUL and unpaired surrogates are invalid. |
 | `payload` | any JSON | no | Parsed and serialized again. Missing or `null` becomes `{}`. Unpaired UTF-16 surrogates use `\uXXXX` escapes. The default request limit is 1 MiB. |
-| `priority` | integer | no | Higher runs first; omit for the normal band (`0`). |
+| `priority` | signed 32-bit integer | no | Higher runs first; omit for the normal band (`0`). |
 | `maxRetries` | integer, 0 to 2147483646 | no | Retries beyond the first attempt. Default `3`. |
 | `scheduledAt` | ISO-8601 instant | no | Requested due time. All stores round up to a whole microsecond. Omit to run as soon as possible. A future instant submits the job as `SCHEDULED`. Must lie between `0001-01-01T00:00:00Z` and `9999-12-31T23:59:59.999999Z`; anything outside is a `400`. |
+
+For `priority` and `maxRetries`, use JSON integers. Strings, decimals and exponent notation
+return `400`. Omitting either field or sending `null` selects its default.
 
 Floating-point payload numbers use double precision. Values can round or underflow to zero.
 Overflow such as `1e400` anywhere in the payload returns `400` with the detail
@@ -178,8 +185,10 @@ The response separates cluster-wide facts from process-local ones:
 
 Notes:
 
-- `payload` comes back as real JSON, not an escaped string. A stored payload that no longer
-  parses (hand-edited, older version) is returned as a JSON string rather than breaking the read.
+- `payload` comes back as JSON. For older rows and Java submissions, both reads return the
+  original text as a JSON string if the payload is blank, malformed, contains duplicate names
+  or extra values, overflows double precision or exceeds the response depth limit. The current
+  writer allows 500 levels. The list and job use two, leaving 498 for the payload.
 - `retriesRemaining` is computed so callers don't do the `maxRetries`/`attempt` arithmetic.
 - `attempt` counts claims in the current budget. A manual retry resets it to `0`.
 - `lastError` can survive manual retry and later success. Read `state` for the current outcome.

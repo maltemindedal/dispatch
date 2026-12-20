@@ -166,7 +166,8 @@ docker run --rm -v "$PWD:/work" -w /work \
   test the template, in the same change. A new `@RequestBody` type fails the test until it is
   taught. Each request must not 5xx or name an internal class, and each 201 must read back with
   the payload it was sent. `RestContractTest` pins the response for numeric overflow in a payload
-  and for parameter conversion errors. Other number coercions remain unasserted.
+  and for parameter conversion errors. It also checks that `priority` and `maxRetries` reject
+  strings and floating-point numbers.
 - Test what the engine does through `JobQueue.dispatchOnce()` and the claim it returns, and pass
   time by advancing `MutableClock`. Virtual-thread start order says nothing about claim order:
   reading it that way caused both CI flakes so far. The `order-from-timing` rule in

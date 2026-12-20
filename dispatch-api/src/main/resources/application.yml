@@ -18,6 +18,14 @@ spring:
     # for configuring it the way Boot configured Jackson 2, so the request and response format
     # stays what it was. RestContractTest holds the wire format to that.
     use-jackson2-defaults: true
+    # One submission must be a single document with unambiguous routing and payload fields.
+    read:
+      strict-duplicate-detection: true
+    deserialization:
+      fail-on-trailing-tokens: true
+      accept-float-as-int: false
+    mapper:
+      allow-coercion-of-scalars: false
 
 server:
   # The API has no authentication. External access requires an explicit server.address.

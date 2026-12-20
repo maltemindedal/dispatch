@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.NullNode;
@@ -26,6 +28,14 @@ class PayloadCodecTest {
 
         assertThat(node.isString()).isTrue();
         assertThat(node.asString()).isEqualTo("{oops, hand-written");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " \t\n", "true false", "{} trailing", "{\"a\":1,\"a\":2}",
+            "1e400", "{\"items\":[0,-1e400]}"})
+    @DisplayName("stored text without a single representable JSON value stays intact")
+    void preserveStoredText(String stored) {
+        assertThat(codec.fromStoredPayload(stored)).isEqualTo(StringNode.valueOf(stored));
     }
 
     @Test
