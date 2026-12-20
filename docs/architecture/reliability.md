@@ -69,7 +69,8 @@ over each other's leases after a manual retry.
 
 ## Visibility timeout
 
-Claiming stamps `locked_until = now + visibilityTimeout`. If a worker is killed mid-job, the row
+Claiming sets `locked_until` to `now + visibilityTimeout`, [rounded up](#time-precision).
+If a worker is killed mid-job, the row
 sits in `RUNNING` with a lease nobody will ever release, and the maintenance sweeper on any
 instance can reclaim it once the deadline passes.
 

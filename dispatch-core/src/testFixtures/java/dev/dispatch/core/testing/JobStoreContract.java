@@ -569,6 +569,40 @@ public abstract class JobStoreContract {
         }
 
         @Test
+        @DisplayName("a late completion wins if the sweep has not reclaimed the lease")
+        void completionBeforeReclaim() {
+            Job job = store.insert(new JobSubmission("send-email", "{}", 0, 0, null), now());
+            Lease lease = store.claim(WORKER, 1, LEASE, now()).getFirst().lease();
+            clock.advance(LEASE.plusSeconds(1));
+
+            Job completed = store.complete(lease, now()).orElseThrow();
+            assertThat(completed.state()).isEqualTo(JobState.COMPLETED);
+            assertThat(completed.attempt()).isOne();
+            assertThat(completed.leaseId()).isNull();
+            assertThat(store.reclaimExpiredLeases(now(), 1)).isEqualTo(new JobStore.ReclaimResult(0, 0));
+            assertThat(reload(job)).isEqualTo(completed);
+        }
+
+        @Test
+        @DisplayName("no late outcome can recreate a job cancelled after reclaim")
+        void cancelAfterReclaim() {
+            Job job = insertDue();
+            Lease expired = store.claim(WORKER, 1, LEASE, now()).getFirst().lease();
+            clock.advance(LEASE);
+            assertThat(store.reclaimExpiredLeases(now(), 1)).isEqualTo(new JobStore.ReclaimResult(1, 0));
+            Job pending = reload(job);
+            assertThat(pending.state()).isEqualTo(JobState.PENDING);
+            assertThat(pending.attempt()).isOne();
+            assertThat(pending.leaseId()).isNull();
+            assertThat(store.cancel(job.id())).isEqualTo(new JobActionResult.Done(pending));
+
+            assertThat(store.complete(expired, now())).isEmpty();
+            assertThat(store.fail(expired, "late", RetryPolicy.immediate(), now())).isEmpty();
+            assertThat(store.deadLetter(expired, "late", now())).isEmpty();
+            assertThat(store.find(job.id())).isEmpty();
+        }
+
+        @Test
         @DisplayName("a reclaim on the last permitted attempt dead-letters the job instead of returning it to PENDING")
         void reclaimOnTheLastAttemptDeadLetters() {
             // maxRetries=0: exactly one attempt, and a worker that dies mid-way has spent it.

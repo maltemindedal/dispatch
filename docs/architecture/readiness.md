@@ -57,17 +57,17 @@ boundaries, including a sweep one nanosecond early. See [timing](reliability.md#
 reclaim and the dead letter once. A late worker result cannot add a second dead letter.
 See [stats](../reference/api.md#get-stats).
 
-### Exercise the failure windows
+## Failure windows
 
-Use `MutableClock`, deterministic IDs and `dispatchOnce()` to control a claim. Compare state,
-attempt and lease identity after each step. Test both orders of a late outcome and a sweep.
-Keep these examples in the shared store tests.
+`JobStoreContract` exercises both orders of a late outcome and a sweep on all three stores.
+The tests use a controlled clock and the lease from the claim.
 
-- Claim with no retries, lose the worker before invocation and sweep at expiry. Expect `DEAD`.
-- Reclaim an expired attempt with budget left, cancel the pending job and try to record the
-  old result. Expect the row to stay absent.
-- Sweep a last attempt to `DEAD`, manually retry and claim again with the same worker.
-  The attempt number can repeat. The old lease must fail every outcome write.
+- Completion after the deadline succeeds if it wins the race with the sweep.
+- A sweep that wins on the last attempt moves the job to `DEAD`. Late completion fails.
+- With budget left, reclaim returns the job to `PENDING`. After cancellation no outcome
+  from the old worker can recreate it.
+- After a manual retry, the same worker can claim attempt 1 again. The old lease fails
+  every outcome write.
 
 A bounded model of one job with zero or one retry and one manual retry found a stale
 completion when the lease ID check was removed. It assumed atomic row actions. It cannot
