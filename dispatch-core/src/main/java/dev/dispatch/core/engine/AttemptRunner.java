@@ -5,6 +5,7 @@ import dev.dispatch.core.handler.JobHandler;
 import dev.dispatch.core.handler.JobHandlerRegistry;
 import dev.dispatch.core.handler.PermanentJobFailureException;
 import dev.dispatch.core.handler.UnknownJobTypeException;
+import dev.dispatch.core.internal.JobText;
 import dev.dispatch.core.job.Job;
 import dev.dispatch.core.job.JobState;
 import dev.dispatch.core.retry.RetryPolicy;
@@ -37,7 +38,7 @@ final class AttemptRunner {
 
     private static final Logger log = LoggerFactory.getLogger(AttemptRunner.class);
 
-    /** Errors are truncated before storage; stack traces belong in logs, not in a varchar. */
+    /** Maximum UTF-16 code units in a handler diagnostic, including the exception name. */
     private static final int MAX_ERROR_LENGTH = 2000;
 
     private final JobStore store;
@@ -197,11 +198,25 @@ final class AttemptRunner {
                 job.id(), job.type(), job.attempt(), error);
     }
 
-    private static String describe(Throwable t) {
-        String message = t.getMessage() == null ? t.getClass().getName()
-                : t.getClass().getSimpleName() + ": " + t.getMessage();
-        return message.length() <= MAX_ERROR_LENGTH
-                ? message
-                : message.substring(0, MAX_ERROR_LENGTH - 3) + "...";
+    private static String describe(Throwable failure) {
+        String detail;
+        try {
+            detail = failure.getMessage();
+        } catch (RuntimeException brokenMessage) {
+            // A handler can override getMessage(). Its own failure must still be recorded.
+            detail = null;
+        }
+        // Bound the copy before adding the prefix, even for an enormous exception message.
+        String message = detail == null ? failure.getClass().getName()
+                : failure.getClass().getSimpleName() + ": "
+                        + detail.substring(0, Math.min(detail.length(), MAX_ERROR_LENGTH));
+        if (message.length() > MAX_ERROR_LENGTH) {
+            int end = MAX_ERROR_LENGTH - 3;
+            if (Character.isSurrogatePair(message.charAt(end - 1), message.charAt(end))) {
+                end--;
+            }
+            message = message.substring(0, end) + "...";
+        }
+        return JobText.error(message);
     }
 }

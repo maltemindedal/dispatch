@@ -182,6 +182,8 @@ Notes:
 - `retriesRemaining` is computed so callers don't do the `maxRetries`/`attempt` arithmetic.
 - `attempt` counts claims in the current budget. A manual retry resets it to `0`.
 - `lastError` can survive manual retry and later success. Read `state` for the current outcome.
+  [Handler diagnostics](../guides/writing-a-handler.md) replace NUL and unpaired surrogates
+  with U+FFFD so a message cannot block storage of the outcome.
 - Null fields (`lockedUntil`, `lockedBy`, `lastError` on a healthy job) are omitted from the JSON
   (`non_null` serialization). The example shows them for completeness.
 - `state` is one of the six [lifecycle states](../architecture/job-lifecycle.md).

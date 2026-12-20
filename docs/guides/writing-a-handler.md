@@ -53,9 +53,13 @@ submissions. See [ADR 0001](../adr/0001-unknown-job-type-policy.md).
 | `leaseExpiresAt()`, `leaseExpired(now)` | The visibility deadline. Long-running handlers should check this and bail out rather than plough on past their lease. |
 | `isCancelled()` | Reports whether graceful shutdown has interrupted this thread. Poll it in tight non-blocking loops; blocking calls get the interrupt directly. |
 
-The worker logs the failure and tries to store its description in `lastError` (up to 2000
-characters). Clients can read that field even after a later success. Keep secrets and personal
-data out of exception messages and logs.
+The worker logs a failure description and tries to store it in `lastError`. The description
+fits in 2,000 UTF-16 code units, including the exception name. Truncation keeps surrogate
+pairs intact. A NUL or unpaired surrogate becomes the replacement character (U+FFFD).
+If `getMessage()` throws a runtime exception, the worker uses the exception class name.
+
+Clients can read `lastError` even after a later success. Keep secrets and personal data out
+of exception messages and logs.
 
 ## The bundled simulators
 

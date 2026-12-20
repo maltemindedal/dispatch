@@ -1,5 +1,6 @@
 package dev.dispatch.core.job;
 
+import dev.dispatch.core.internal.JobText;
 import dev.dispatch.core.retry.RetryPolicy;
 import java.time.Duration;
 import java.time.Instant;
@@ -185,14 +186,14 @@ public record Job(
         JobState next = Transition.FAIL.applyTo(state);
         return new Job(id, type, payload, priority, maxRetries, attempt, next,
                 Objects.requireNonNull(retryAt, "retryAt"), createdAt, now, null, null, null,
-                error);
+                JobText.error(error));
     }
 
     /** RUNNING -> DEAD: releases the lease and dead-letters the job. */
     public Job deadLettered(String error, Instant now) {
         JobState next = Transition.DEAD_LETTER.applyTo(state);
         return new Job(id, type, payload, priority, maxRetries, attempt, next,
-                scheduledAt, createdAt, now, null, null, null, error);
+                scheduledAt, createdAt, now, null, null, null, JobText.error(error));
     }
 
     /**

@@ -152,6 +152,44 @@ class RetryAndDeadLetterTest {
     }
 
     @Test
+    @DisplayName("truncating a permanent failure keeps the last whole Unicode character")
+    void truncationPreservesPairs() throws Exception {
+        String prefix = "PermanentJobFailureException: ";
+        String text = "x".repeat(1996 - prefix.length());
+        registry.register("bad", context -> {
+            throw new PermanentJobFailureException(text + "😀 and more");
+        });
+        queue = JobQueue.builder().store(store).registry(registry).clock(clock).build();
+        Job job = queue.submit("bad", "{}");
+        assertThat(queue.dispatchOnce().awaitCompletion(Duration.ofSeconds(5))).isTrue();
+        Job recorded = store.find(job.id()).orElseThrow();
+        assertThat(recorded.state()).isEqualTo(JobState.DEAD);
+        assertThat(recorded.lastError()).isEqualTo(prefix + text + "...");
+    }
+
+    @Test
+    @DisplayName("an exception that cannot describe itself still records a failure")
+    void brokenMessage() throws Exception {
+        registry.register("broken", context -> {
+            throw new IllegalStateException() {
+                private static final long serialVersionUID = 1L;
+
+                @Override
+                public String getMessage() {
+                    throw new IllegalStateException("message unavailable");
+                }
+            };
+        });
+        queue = JobQueue.builder().store(store).registry(registry).clock(clock).build();
+        Job job = queue.submit("broken", "{}");
+        assertThat(queue.dispatchOnce().awaitCompletion(Duration.ofSeconds(5))).isTrue();
+        Job recorded = store.find(job.id()).orElseThrow();
+        assertThat(recorded.state()).isEqualTo(JobState.FAILED);
+        assertThat(recorded.lastError()).isNotBlank();
+        assertThat(queue.metrics().retriesScheduled()).isOne();
+    }
+
+    @Test
     @DisplayName("a permanent failure skips the retry budget entirely")
     void permanentFailureSkipsRetries() {
         AtomicInteger attempts = new AtomicInteger();

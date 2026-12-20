@@ -441,6 +441,26 @@ public abstract class JobStoreContract {
         }
 
         @Test
+        @DisplayName("malformed error text cannot prevent a retry or a permanent dead letter")
+        void errorTextRoundTrips() {
+            Job job = insertDue();
+            String error = "bad\u0000input \uD800! \uDC00? 😀";
+            String expected = "bad\uFFFDinput \uFFFD! \uFFFD? 😀";
+            Lease first = store.claim(WORKER, 1, LEASE, now()).getFirst().lease();
+            Job failed = store.fail(first, error, RetryPolicy.immediate(), now()).orElseThrow();
+            assertThat(failed.state()).isEqualTo(JobState.FAILED);
+            assertThat(failed.lastError()).isEqualTo(expected);
+            assertThat(reload(job)).isEqualTo(failed);
+
+            assertThat(store.promoteDueJobs(now(), 1)).isOne();
+            Lease second = store.claim(WORKER, 1, LEASE, now()).getFirst().lease();
+            Job dead = store.deadLetter(second, error, now()).orElseThrow();
+            assertThat(dead.state()).isEqualTo(JobState.DEAD);
+            assertThat(dead.lastError()).isEqualTo(expected);
+            assertThat(reload(job)).isEqualTo(dead);
+        }
+
+        @Test
         @DisplayName("fail parks the job in FAILED until its backoff elapses")
         void failParksJob() {
             insertDue();
