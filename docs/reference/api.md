@@ -46,7 +46,10 @@ Whitespace around the document is allowed.
 | `payload` | any JSON | no | Parsed and serialized again. Missing or `null` becomes `{}`. Unpaired UTF-16 surrogates use `\uXXXX` escapes. The default request limit is 1 MiB. |
 | `priority` | signed 32-bit integer | no | Higher runs first; omit for the normal band (`0`). |
 | `maxRetries` | integer, 0 to 2147483646 | no | Retries beyond the first attempt. Default `3`. |
-| `scheduledAt` | ISO-8601 instant | no | Requested due time. All stores round up to a whole microsecond. Omit to run as soon as possible. A future instant submits the job as `SCHEDULED`. Must lie between `0001-01-01T00:00:00Z` and `9999-12-31T23:59:59.999999Z`; anything outside is a `400`. |
+| `scheduledAt` | ISO-8601 string | no | Include `Z` or a UTC offset. All stores round up to a whole microsecond. Omit or send `null` to run as soon as possible. A future instant submits the job as `SCHEDULED`. Must lie between `0001-01-01T00:00:00Z` and `9999-12-31T23:59:59.999999Z`; anything outside is a `400`. |
+
+Send `type` as a JSON string. Numeric and boolean values return `400` before handler lookup.
+For `scheduledAt`, epoch timestamps are rejected even when quoted.
 
 For `priority` and `maxRetries`, use JSON integers. Strings, decimals and exponent notation
 return `400`. Omitting either field or sending `null` selects its default.

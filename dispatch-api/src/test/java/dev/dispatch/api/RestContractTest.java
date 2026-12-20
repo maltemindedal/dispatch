@@ -305,6 +305,40 @@ class RestContractTest {
         assertThat(response.body()).contains("\"payload\":[1.25,\"2\"],\"priority\":0,\"maxRetries\":3,");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "1800000000.5", "\"1800000000\"", "\"\"", "\"  \"",
+            "\"2027-01-01T10:00:00\"", "\"2027-02-29T10:00:00Z\""})
+    @DisplayName("POST /jobs refuses ambiguous or invalid schedules without enqueueing")
+    void invalidSchedule(String value) {
+        assertProblem(post("{\"type\":\"send-email\",\"scheduledAt\":" + value + "}"), 400,
+                "Invalid request", "The request body is missing or is not valid JSON of the expected shape",
+                "/jobs");
+        assertThat(get("/jobs").body()).isEqualTo("[]");
+    }
+
+    @Test
+    @DisplayName("POST /jobs preserves immediate and submicrosecond schedules")
+    void schedulePrecision() {
+        Response immediate = post("""
+                {"type":"send-email","scheduledAt":null}""");
+        assertThat(immediate.status()).isEqualTo(201);
+        assertThat(immediate.body()).contains("\"state\":\"PENDING\"");
+        Response delayed = post("""
+                {"type":"send-email","scheduledAt":"2027-01-01T01:00:00.000000001+01:00"}""");
+        assertThat(delayed.status()).isEqualTo(201);
+        assertThat(delayed.body()).contains("\"state\":\"SCHEDULED\"",
+                "\"scheduledAt\":\"2027-01-01T00:00:00.000001Z\"");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"42", "1.5", "true"})
+    @DisplayName("POST /jobs requires a string before looking up a handler")
+    void nonStringType(String value) {
+        assertProblem(post("{\"type\":" + value + "}"), 400, "Invalid request",
+                "The request body is missing or is not valid JSON of the expected shape", "/jobs");
+        assertThat(get("/jobs").body()).isEqualTo("[]");
+    }
+
     @Test
     @DisplayName("POST /jobs refuses overflowing payload numbers even in nested arrays and objects")
     void payloadOverflow() {

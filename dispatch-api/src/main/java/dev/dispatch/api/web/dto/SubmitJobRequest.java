@@ -6,7 +6,13 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
+import java.time.format.DateTimeParseException;
+import tools.jackson.core.JsonParser;
+import tools.jackson.core.JsonToken;
+import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ValueDeserializer;
+import tools.jackson.databind.annotation.JsonDeserialize;
 
 /**
  * Body of {@code POST /jobs}.
@@ -31,6 +37,7 @@ import tools.jackson.databind.JsonNode;
 public record SubmitJobRequest(
         @NotBlank(message = "type is required")
         @Size(max = JobSubmission.MAX_TYPE_LENGTH, message = "type must be at most {max} characters")
+        @JsonDeserialize(using = JobTypeReader.class)
         String type,
 
         JsonNode payload,
@@ -41,5 +48,32 @@ public record SubmitJobRequest(
         @Max(value = JobSubmission.MAX_RETRIES, message = "maxRetries must be at most {value}")
         Integer maxRetries,
 
+        @JsonDeserialize(using = ScheduleReader.class)
         Instant scheduledAt) {
+
+    // Jackson can turn numbers into routing keys or interpret them as epoch timestamps.
+    private static String readString(JsonParser parser, DeserializationContext context) {
+        if (!parser.hasToken(JsonToken.VALUE_STRING)) {
+            return context.reportInputMismatch(String.class, "Expected a JSON string");
+        }
+        return parser.getString();
+    }
+
+    private static final class JobTypeReader extends ValueDeserializer<String> {
+        @Override
+        public String deserialize(JsonParser parser, DeserializationContext context) {
+            return readString(parser, context);
+        }
+    }
+
+    private static final class ScheduleReader extends ValueDeserializer<Instant> {
+        @Override
+        public Instant deserialize(JsonParser parser, DeserializationContext context) {
+            try {
+                return Instant.parse(readString(parser, context));
+            } catch (DateTimeParseException invalid) {
+                return context.reportInputMismatch(Instant.class, "Expected an ISO-8601 instant");
+            }
+        }
+    }
 }
