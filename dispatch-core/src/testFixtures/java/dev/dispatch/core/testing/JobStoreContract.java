@@ -11,6 +11,7 @@ import dev.dispatch.core.job.Lease;
 import dev.dispatch.core.retry.RetryPolicy;
 import dev.dispatch.core.store.JobFilter;
 import dev.dispatch.core.store.JobStore;
+import dev.dispatch.core.store.JobStoreException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -96,6 +97,22 @@ public abstract class JobStoreContract {
     @Nested
     @DisplayName("insert")
     class Insert {
+
+        @Test
+        @DisplayName("an id collision cannot replace a running job or invalidate its lease")
+        void duplicateIdPreservesRunningJob() {
+            UUID id = UUID.randomUUID();
+            try (JobStore fixed = createStore(() -> id)) {
+                fixed.insert(JobSubmission.of("original", "first"), now());
+                Job running = fixed.claim(WORKER, 1, LEASE, now()).getFirst();
+
+                assertThatThrownBy(() -> fixed.insert(JobSubmission.of("other", "second"), now()))
+                        .isInstanceOf(JobStoreException.class);
+
+                assertThat(fixed.find(id)).contains(running);
+                assertThat(fixed.complete(running.lease(), now())).isPresent();
+            }
+        }
 
         @Test
         @DisplayName("a job due now starts PENDING")

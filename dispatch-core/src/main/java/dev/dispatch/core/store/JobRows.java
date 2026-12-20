@@ -53,7 +53,11 @@ public interface JobRows extends AutoCloseable {
      */
     interface Scope {
 
-        /** Stores a brand-new job. The caller has already built it. */
+        /**
+         * Stores a brand-new job. The caller has already built it.
+         *
+         * @throws JobStoreException if the id already exists. The existing job keeps its lease.
+         */
         void insert(Job job);
 
         /**

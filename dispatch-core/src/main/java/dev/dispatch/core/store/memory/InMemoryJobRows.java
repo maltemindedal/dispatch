@@ -5,6 +5,7 @@ import dev.dispatch.core.job.JobState;
 import dev.dispatch.core.store.JobFilter;
 import dev.dispatch.core.store.JobRows;
 import dev.dispatch.core.store.JobSelection;
+import dev.dispatch.core.store.JobStoreException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -53,7 +54,9 @@ public final class InMemoryJobRows implements JobRows {
 
         @Override
         public void insert(Job job) {
-            jobs.put(job.id(), job);
+            if (jobs.putIfAbsent(job.id(), job) != null) {
+                throw new JobStoreException("A job with id " + job.id() + " already exists");
+            }
         }
 
         @Override

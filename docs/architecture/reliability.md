@@ -39,7 +39,10 @@ retries, reclaims and zero backoffs stay due at the current clock reading.
 
 ## Delivery and attempts
 
-A successful submission creates a job. Each claim spends one attempt. A handler can run zero,
+A successful submission creates a job. If the generated ID already exists, all stores
+reject the insert and leave the existing job and any lease intact.
+
+Each claim spends one attempt. A handler can run zero,
 one or several times. Two failure windows explain why.
 
 | When the worker stops | What the next sweep can do after expiry |
