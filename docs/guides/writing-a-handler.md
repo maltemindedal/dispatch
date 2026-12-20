@@ -69,11 +69,12 @@ of exception messages and logs.
 
 ## The bundled simulators
 
-Two demo handlers ship in `dispatch-core` and register themselves by default:
+Spring registers two simulators from `dispatch-core` by default.
 
-- **`send-email`** fails ~30% of attempts with a simulated transient error, and fails
-  *permanently* if the payload has no `"to"` field. This is the transient-versus-fatal distinction the
-  retry machinery exists to draw.
+- **`send-email`** requires a nonblank string in the top-level `to` field. The API supplies
+  the JSON check to the simulator. A nested `to` or `{"subject":"to"}` fails permanently.
+  The demo does not validate address syntax or send mail. With a recipient, it simulates
+  a transient failure on about 30% of attempts.
 - **`resize-image`** takes a variable amount of time, useful for watching in-flight counts and
   drain behaviour.
 

@@ -26,15 +26,16 @@ class SendEmailJobHandlerTest {
 
     /** A handler that never fails on its own and does not sleep. */
     private static SendEmailJobHandler reliableAndInstant() {
-        return new SendEmailJobHandler(0.0, Duration.ZERO, Duration.ZERO);
+        // This caller uses a plain address as the entire payload. The HTTP demo uses JSON.
+        return new SendEmailJobHandler("someone@example.com"::equals, 0.0, Duration.ZERO, Duration.ZERO);
     }
 
     @Test
     @DisplayName("a payload without a recipient is a permanent failure")
     void missingRecipientIsPermanent() {
-        assertThatThrownBy(() -> reliableAndInstant().handle(contextFor("{\"subject\":\"Hi\"}")))
+        assertThatThrownBy(() -> reliableAndInstant().handle(contextFor("")))
                 .isInstanceOf(PermanentJobFailureException.class)
-                .hasMessageContaining("Payload has no \"to\" field");
+                .hasMessage("Missing email recipient");
         assertThatThrownBy(() -> reliableAndInstant().handle(contextFor(null)))
                 .isInstanceOf(PermanentJobFailureException.class);
     }
@@ -56,7 +57,7 @@ class SendEmailJobHandlerTest {
     void sendsWhenThereIsARecipient() throws Exception {
         SendEmailJobHandler handler = reliableAndInstant();
 
-        assertThatCode(() -> handler.handle(contextFor("{\"to\":\"someone@example.com\"}")))
+        assertThatCode(() -> handler.handle(contextFor("someone@example.com")))
                 .doesNotThrowAnyException();
 
         assertThat(handler.sentCount()).isEqualTo(1);
