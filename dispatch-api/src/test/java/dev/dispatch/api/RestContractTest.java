@@ -206,6 +206,15 @@ class RestContractTest {
     }
 
     @Test
+    @DisplayName("POST /jobs rejects an unstorable type before looking up its handler")
+    void invalidTypeText() {
+        assertProblem(post("{\"type\":\"bad\\u0000id\"}"), 400, "Invalid request",
+                "type must not contain NUL characters", "/jobs");
+        assertProblem(post("{\"type\":\"bad\\uD800\"}"), 400, "Invalid request",
+                "type must not contain unpaired surrogates", "/jobs");
+    }
+
+    @Test
     @DisplayName("POST /jobs for a type nobody handles is 422 problem+json")
     void submitUnknownType() {
         Response r = post("{\"type\":\"nope\",\"scheduledAt\":\"" + FUTURE + "\"}");

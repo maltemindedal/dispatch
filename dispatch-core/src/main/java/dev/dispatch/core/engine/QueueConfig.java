@@ -1,5 +1,6 @@
 package dev.dispatch.core.engine;
 
+import dev.dispatch.core.internal.JobText;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.UUID;
@@ -32,14 +33,11 @@ public record QueueConfig(
         Duration shutdownDrainTimeout) {
 
     public QueueConfig {
-        Objects.requireNonNull(workerId, "workerId");
+        JobText.requireName("workerId", workerId);
         Objects.requireNonNull(pollInterval, "pollInterval");
         Objects.requireNonNull(visibilityTimeout, "visibilityTimeout");
         Objects.requireNonNull(maintenanceInterval, "maintenanceInterval");
         Objects.requireNonNull(shutdownDrainTimeout, "shutdownDrainTimeout");
-        if (workerId.isBlank()) {
-            throw new IllegalArgumentException("workerId must not be blank");
-        }
         if (concurrency < 1) {
             throw new IllegalArgumentException("concurrency must be >= 1: " + concurrency);
         }
@@ -166,6 +164,7 @@ public record QueueConfig(
      */
     public static String generateWorkerId() {
         String host = System.getenv().getOrDefault("HOSTNAME", "worker");
-        return host + "-" + UUID.randomUUID().toString().substring(0, 8);
+        String suffix = "-" + UUID.randomUUID().toString().substring(0, 8);
+        return (host.length() + suffix.length() <= JobText.MAX_NAME_LENGTH ? host : "worker") + suffix;
     }
 }

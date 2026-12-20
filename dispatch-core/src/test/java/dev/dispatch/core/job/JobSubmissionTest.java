@@ -77,6 +77,21 @@ class JobSubmissionTest {
     }
 
     @Test
+    @DisplayName("direct submissions refuse lossy text while preserving literal JSON escapes")
+    void textMustRoundTrip() {
+        for (String value : new String[] {"a\u0000b", "a\uD800", "\uDC00b"}) {
+            assertThatThrownBy(() -> JobSubmission.of(value, "{}"))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("type");
+            assertThatThrownBy(() -> JobSubmission.of("test", value))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("payload");
+        }
+        assertThatThrownBy(() -> JobSubmission.of("t".repeat(256), "{}"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("255");
+        String escaped = "\"\\u0000\\uD800\"";
+        assertThat(JobSubmission.of("test", escaped).payload()).isEqualTo(escaped);
+    }
+
+    @Test
     @DisplayName("the existing checks on type and retry budget are unchanged")
     void otherChecksStillApply() {
         assertThatThrownBy(() -> new JobSubmission("  ", "{}", 0, 3, null))

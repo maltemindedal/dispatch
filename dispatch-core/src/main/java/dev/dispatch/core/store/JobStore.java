@@ -1,5 +1,6 @@
 package dev.dispatch.core.store;
 
+import dev.dispatch.core.internal.JobText;
 import dev.dispatch.core.job.Job;
 import dev.dispatch.core.job.JobActionResult;
 import dev.dispatch.core.job.JobState;
@@ -156,7 +157,7 @@ public final class JobStore implements AutoCloseable {
      * @return the claimed jobs in execution order, possibly empty, never null
      */
     public List<Job> claim(String workerId, int limit, Duration visibilityTimeout, Instant now) {
-        Objects.requireNonNull(workerId, "workerId");
+        JobText.requireName("workerId", workerId);
         if (limit <= 0) {
             return List.of();
         }

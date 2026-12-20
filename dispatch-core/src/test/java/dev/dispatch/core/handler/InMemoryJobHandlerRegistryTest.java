@@ -22,6 +22,18 @@ class InMemoryJobHandlerRegistryTest {
     }
 
     @Test
+    @DisplayName("register and replace refuse types that no submitted job can use")
+    void registrationRequiresStorableType() {
+        for (String type : new String[] {" ", "a\u0000b", "bad\uDC00", "x".repeat(256)}) {
+            assertThatThrownBy(() -> registry.register(type, context -> { }))
+                    .isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> registry.replace(type, context -> { }))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThat(registry.registeredTypes()).isEmpty();
+    }
+
+    @Test
     @DisplayName("replace is the explicit way to swap a handler")
     void replaceSwapsExplicitly() {
         JobHandler first = context -> { };

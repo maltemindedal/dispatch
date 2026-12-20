@@ -21,6 +21,11 @@ JobHandlerRegistration generateReport(ReportService reports) {
 That is the complete integration point. Handlers stay plain `JobHandler` lambdas with no Spring in
 them. The registration record keeps the framework out of `dispatch-core`.
 
+Use a nonblank type of at most 255 UTF-16 code units. The registry and `JobSubmission`
+reject NUL and unpaired surrogates in a type. Java callers can pass a null payload or
+a string. The engine stores the string as supplied, so escape NUL and unpaired surrogates
+in JSON first. The [HTTP API](../reference/api.md#post-jobs) handles this for you.
+
 An unknown type at submission gets `422`. A worker that claims a type it lacks spends an
 attempt and follows normal retry rules. Register new types on all workers before enabling
 submissions. See [ADR 0001](../adr/0001-unknown-job-type-policy.md).

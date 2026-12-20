@@ -67,6 +67,17 @@ class QueueConfigTest {
     }
 
     @Test
+    @DisplayName("a worker id that cannot round-trip is refused before the queue starts")
+    void workerIdMustFitStorage() {
+        for (String id : new String[] {"bad\u0000id", "unpaired\uD800", "w".repeat(256)}) {
+            assertThatThrownBy(() -> QueueConfig.builder().workerId(id).build())
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("workerId");
+        }
+        String id = "w".repeat(253) + "😀";
+        assertThat(QueueConfig.builder().workerId(id).build().workerId()).isEqualTo(id);
+    }
+
+    @Test
     @DisplayName("every validation branch rejects its bad value")
     void validationRejectsBadValues() {
         // The builder passes non-null values through to the validating record constructor, so it

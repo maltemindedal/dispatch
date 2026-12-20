@@ -1,5 +1,6 @@
 package dev.dispatch.api.web.dto;
 
+import dev.dispatch.core.job.JobSubmission;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -19,7 +20,7 @@ import tools.jackson.databind.JsonNode;
  * }
  * }</pre>
  *
- * @param payload     arbitrary JSON, stored verbatim and handed to the handler untouched
+ * @param payload     JSON serialized for the handler, with an empty object for missing or null
  * @param priority    higher runs first; omit for the normal band
  * @param maxRetries  retries beyond the first attempt; omit for 3
  * @param scheduledAt run no earlier than this instant; omit to run as soon as possible. Must fall
@@ -28,7 +29,7 @@ import tools.jackson.databind.JsonNode;
  */
 public record SubmitJobRequest(
         @NotBlank(message = "type is required")
-        @Size(max = 255, message = "type must be at most 255 characters")
+        @Size(max = JobSubmission.MAX_TYPE_LENGTH, message = "type must be at most {max} characters")
         String type,
 
         JsonNode payload,

@@ -38,7 +38,7 @@ can create a second job. A `201` confirms submission. See
 
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `type` | string, ≤ 255 chars | yes | Handler routing key. |
+| `type` | string, ≤ 255 UTF-16 code units | yes | Nonblank handler routing key. NUL and unpaired surrogates are invalid. |
 | `payload` | any JSON | no | Parsed and serialized again. Missing or `null` becomes `{}`. Unpaired UTF-16 surrogates use `\uXXXX` escapes. The default request limit is 1 MiB. |
 | `priority` | integer | no | Higher runs first; omit for the normal band (`0`). |
 | `maxRetries` | integer ≥ 0 | no | Retries beyond the first attempt. Default `3`. |
@@ -55,6 +55,7 @@ For a schedule shared across instances,
 
 - `201 Created`: the [job](#the-job-resource), with a `Location: /jobs/{id}` header.
 - `400 Bad Request`: validation failure (the problem document carries a per-field `errors` map),
+  a type containing NUL or an unpaired surrogate (the detail names the problem),
   or a body that is missing, is not JSON, or is JSON of the wrong shape (for example,
   an instant that does not parse). The latter has a fixed detail and does not quote the
   body.
@@ -81,7 +82,7 @@ curl 'localhost:8080/jobs?status=DEAD&limit=20'
 | Query param | Default | Meaning |
 | --- | --- | --- |
 | `status` | any | Restrict to one lifecycle state (`PENDING`, `SCHEDULED`, `RUNNING`, `COMPLETED`, `FAILED`, `DEAD`). |
-| `type` | any | Restrict to one job type. |
+| `type` | any | Restrict to one job type. NUL and unpaired surrogates are invalid. |
 | `limit` | `100` | Page size, 1–1000. |
 | `offset` | `0` | Rows to skip. |
 

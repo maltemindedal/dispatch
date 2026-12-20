@@ -210,6 +210,21 @@ public abstract class JobStoreContract {
     class Claim {
 
         @Test
+        @DisplayName("a rejected worker id spends no attempt and a valid boundary id keeps its lease")
+        void workerIdRoundTrip() {
+            String name = "t".repeat(253) + "😀";
+            Job job = store.insert(JobSubmission.of(name, "😀"), now());
+            for (String worker : List.of("bad\uD800", "bad\u0000id", "w".repeat(256), " ")) {
+                assertThatThrownBy(() -> store.claim(worker, 1, LEASE, now()))
+                        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("workerId");
+                assertThat(reload(job)).isEqualTo(job);
+            }
+            Job claimed = store.claim(name, 1, LEASE, now()).getFirst();
+            assertThat(reload(job)).isEqualTo(claimed);
+            assertThat(store.complete(claimed.lease(), now())).isPresent();
+        }
+
+        @Test
         @DisplayName("takes a PENDING job, opens a lease and counts the attempt")
         void takesPendingJob() {
             Job job = insertDue();
