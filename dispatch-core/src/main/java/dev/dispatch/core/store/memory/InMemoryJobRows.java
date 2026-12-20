@@ -97,9 +97,18 @@ public final class InMemoryJobRows implements JobRows {
 
         @Override
         public void write(List<Job> updated) {
-            for (Job job : updated) {
-                remember(job.id());
-                jobs.put(job.id(), job);
+            for (Job update : updated) {
+                Job stored = jobs.get(update.id());
+                if (stored == null) {
+                    continue;
+                }
+                remember(stored.id());
+                // Only the transition fields are writable. A sweep can even omit the payload.
+                jobs.put(stored.id(), new Job(
+                        stored.id(), stored.type(), stored.payload(), stored.priority(), stored.maxRetries(),
+                        update.attempt(), update.state(), update.scheduledAt(), stored.createdAt(),
+                        update.updatedAt(), update.lockedUntil(), update.lockedBy(), update.leaseId(),
+                        update.lastError()));
             }
         }
 

@@ -137,6 +137,40 @@ public abstract class JobStoreContract {
         assertThat(store.list(JobFilter.all())).containsExactlyInAnyOrder(original, untouched);
     }
 
+    @Test
+    @DisplayName("a scope update cannot recreate a deleted row")
+    void writeOnlyUpdatesExistingRows() {
+        Job removed = insertDue();
+        Job kept = insertDue();
+        Job running = kept.claimedBy(WORKER, UUID.randomUUID(), now(), LEASE);
+
+        rows.inExclusiveScope(scope -> {
+            scope.delete(removed.id());
+            scope.write(List.of(removed, running));
+            return null;
+        });
+
+        assertThat(store.find(removed.id())).isEmpty();
+        assertThat(reload(kept)).isEqualTo(running);
+    }
+
+    @Test
+    @DisplayName("a scope update changes lease and state but preserves the submission fields")
+    void updatePreservesSubmission() {
+        Job original = insertDue();
+        Instant later = now().plusSeconds(5);
+        UUID leaseId = UUID.randomUUID();
+        JobSubmission different = new JobSubmission("other", null, 8, 0, original.scheduledAt());
+        Job update = Job.newJob(original.id(), different, later).claimedBy(WORKER, leaseId, later, LEASE);
+
+        rows.inExclusiveScope(scope -> {
+            scope.write(List.of(update));
+            return null;
+        });
+
+        assertThat(reload(original)).isEqualTo(original.claimedBy(WORKER, leaseId, later, LEASE));
+    }
+
     // ------------------------------------------------------------------ insert
 
     @Nested
