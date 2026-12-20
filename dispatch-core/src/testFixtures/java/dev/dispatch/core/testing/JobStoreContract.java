@@ -210,6 +210,18 @@ public abstract class JobStoreContract {
     class Claim {
 
         @Test
+        @DisplayName("a nonpositive visibility timeout cannot spend an attempt")
+        void invalidVisibilityTimeout() {
+            Job job = insertDue();
+            for (Duration timeout : List.of(Duration.ZERO, Duration.ofNanos(-1))) {
+                assertThatThrownBy(() -> store.claim(WORKER, 1, timeout, now()))
+                        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("visibilityTimeout");
+                assertThat(reload(job)).isEqualTo(job);
+            }
+            assertThat(store.claim(WORKER, 1, LEASE, now()).getFirst().attempt()).isOne();
+        }
+
+        @Test
         @DisplayName("a rejected worker id spends no attempt and a valid boundary id keeps its lease")
         void workerIdRoundTrip() {
             String name = "t".repeat(253) + "😀";

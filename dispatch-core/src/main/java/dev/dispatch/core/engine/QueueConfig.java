@@ -1,5 +1,6 @@
 package dev.dispatch.core.engine;
 
+import dev.dispatch.core.internal.ClaimRules;
 import dev.dispatch.core.internal.JobText;
 import java.time.Duration;
 import java.util.Objects;
@@ -33,9 +34,8 @@ public record QueueConfig(
         Duration shutdownDrainTimeout) {
 
     public QueueConfig {
-        JobText.requireName("workerId", workerId);
+        ClaimRules.validate(workerId, visibilityTimeout);
         Objects.requireNonNull(pollInterval, "pollInterval");
-        Objects.requireNonNull(visibilityTimeout, "visibilityTimeout");
         Objects.requireNonNull(maintenanceInterval, "maintenanceInterval");
         Objects.requireNonNull(shutdownDrainTimeout, "shutdownDrainTimeout");
         if (concurrency < 1) {
@@ -49,9 +49,6 @@ public record QueueConfig(
         }
         if (pollInterval.isNegative() || pollInterval.isZero()) {
             throw new IllegalArgumentException("pollInterval must be positive: " + pollInterval);
-        }
-        if (visibilityTimeout.isNegative() || visibilityTimeout.isZero()) {
-            throw new IllegalArgumentException("visibilityTimeout must be positive: " + visibilityTimeout);
         }
         if (maintenanceInterval.isNegative() || maintenanceInterval.isZero()) {
             throw new IllegalArgumentException("maintenanceInterval must be positive: " + maintenanceInterval);

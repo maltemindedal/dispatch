@@ -1,6 +1,6 @@
 package dev.dispatch.core.store;
 
-import dev.dispatch.core.internal.JobText;
+import dev.dispatch.core.internal.ClaimRules;
 import dev.dispatch.core.job.Job;
 import dev.dispatch.core.job.JobActionResult;
 import dev.dispatch.core.job.JobState;
@@ -154,10 +154,11 @@ public final class JobStore implements AutoCloseable {
      * moving each to RUNNING with a lease held by {@code workerId} until
      * {@code now + visibilityTimeout}. Each job gets a lease with a new id, so no two leases share one.
      *
+     * @param visibilityTimeout how long the lease lasts, strictly positive
      * @return the claimed jobs in execution order, possibly empty, never null
      */
     public List<Job> claim(String workerId, int limit, Duration visibilityTimeout, Instant now) {
-        JobText.requireName("workerId", workerId);
+        ClaimRules.validate(workerId, visibilityTimeout);
         if (limit <= 0) {
             return List.of();
         }

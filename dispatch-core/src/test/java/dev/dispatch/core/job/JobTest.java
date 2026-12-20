@@ -22,6 +22,17 @@ class JobTest {
     }
 
     @Test
+    @DisplayName("a claim needs a positive timeout and a valid worker id")
+    void claimRequiresValidLease() {
+        Job job = pendingJob(3);
+        UUID id = UUID.randomUUID();
+        assertThatThrownBy(() -> job.claimedBy("worker", id, NOW, Duration.ZERO))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("visibilityTimeout");
+        assertThatThrownBy(() -> job.claimedBy(" ", id, NOW, LEASE))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("workerId");
+    }
+
+    @Test
     @DisplayName("a claim opens a lease, counts the attempt and names the holder")
     void claimOpensLease() {
         UUID leaseId = UUID.randomUUID();

@@ -1,5 +1,6 @@
 package dev.dispatch.core.job;
 
+import dev.dispatch.core.internal.ClaimRules;
 import dev.dispatch.core.internal.JobText;
 import dev.dispatch.core.retry.RetryPolicy;
 import java.time.Duration;
@@ -164,10 +165,10 @@ public record Job(
      */
     public Job claimedBy(String workerId, UUID leaseId, Instant now, Duration visibilityTimeout) {
         JobState next = Transition.CLAIM.applyTo(state);
+        ClaimRules.validate(workerId, visibilityTimeout);
         return new Job(id, type, payload, priority, maxRetries, attempt + 1, next,
                 scheduledAt, createdAt, now, now.plus(visibilityTimeout),
-                Objects.requireNonNull(workerId, "workerId"),
-                Objects.requireNonNull(leaseId, "leaseId"), lastError);
+                workerId, Objects.requireNonNull(leaseId, "leaseId"), lastError);
     }
 
     /** RUNNING -> COMPLETED: releases the lease. */
