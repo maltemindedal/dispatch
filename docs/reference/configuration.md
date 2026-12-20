@@ -34,9 +34,9 @@ why the jitter is not optional decoration.
 
 | Key | Type | Default | Effect |
 | --- | --- | --- | --- |
-| `retry.base-delay` | duration | `1s` | Delay before the first retry. |
-| `retry.multiplier` | double ≥ 1.0 | `2.0` | Growth factor per attempt. |
-| `retry.max-delay` | duration | `1m` | Ceiling the growth is clamped to. |
+| `retry.base-delay` | duration | `1s` | Nonnegative delay before the first retry. |
+| `retry.multiplier` | finite double ≥ 1.0 | `2.0` | Growth factor per attempt. |
+| `retry.max-delay` | duration | `1m` | Ceiling for growth, at least `base-delay`. |
 | `retry.jitter-factor` | double in [0, 1] | `0.5` | `0` is pure exponential backoff; `1.0` is AWS-style full jitter; the default keeps at least half the nominal delay. |
 
 ## Profiles

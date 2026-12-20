@@ -150,6 +150,25 @@ class ExponentialBackoffRetryPolicyTest {
     }
 
     @Test
+    @DisplayName("a fixed retry delay must be present and nonnegative")
+    void fixedDelayValidation() {
+        assertThatThrownBy(() -> RetryPolicy.fixed(null))
+                .isInstanceOf(NullPointerException.class).hasMessageContaining("delay");
+        assertThatThrownBy(() -> RetryPolicy.fixed(Duration.ofNanos(-1)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("delay");
+        assertThat(RetryPolicy.fixed(Duration.ZERO).backoffAfter(1)).isZero();
+    }
+
+    @Test
+    @DisplayName("the multiplier must be finite even when growth can overflow")
+    void multiplierMustBeFinite() {
+        assertThatThrownBy(() -> ExponentialBackoffRetryPolicy.of(null, Double.POSITIVE_INFINITY, null, null))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("multiplier");
+        RetryPolicy large = ExponentialBackoffRetryPolicy.of(null, Double.MAX_VALUE, null, 0.0);
+        assertThat(large.backoffAfter(3)).isEqualTo(Duration.ofMinutes(1));
+    }
+
+    @Test
     @DisplayName("the simple policies behave as advertised")
     void simplePolicies() {
         assertThat(RetryPolicy.immediate().backoffAfter(9)).isEqualTo(Duration.ZERO);
@@ -166,7 +185,7 @@ class ExponentialBackoffRetryPolicyTest {
         assertThatThrownBy(() -> new ExponentialBackoffRetryPolicy(
                 Duration.ofSeconds(1), Double.NaN, Duration.ofMinutes(1), 0.5))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("multiplier must be >= 1.0: NaN");
+                .hasMessage("multiplier must be finite and >= 1.0: NaN");
         assertThatThrownBy(() -> new ExponentialBackoffRetryPolicy(
                 Duration.ofSeconds(1), 2.0, Duration.ofMinutes(1), Double.NaN))
                 .isInstanceOf(IllegalArgumentException.class)

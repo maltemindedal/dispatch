@@ -1,5 +1,6 @@
 package dev.dispatch.core.retry;
 
+import dev.dispatch.core.internal.RetryRules;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
@@ -50,20 +51,15 @@ public final class ExponentialBackoffRetryPolicy implements RetryPolicy {
             Duration maxDelay,
             double jitterFactor,
             Supplier<RandomGenerator> random) {
-        this.baseDelay = Objects.requireNonNull(baseDelay, "baseDelay");
+        this.baseDelay = RetryRules.requireDelay("baseDelay", baseDelay);
         this.maxDelay = Objects.requireNonNull(maxDelay, "maxDelay");
         this.random = Objects.requireNonNull(random, "random");
-        if (baseDelay.isNegative()) {
-            throw new IllegalArgumentException("baseDelay must not be negative: " + baseDelay);
-        }
         if (maxDelay.compareTo(baseDelay) < 0) {
             throw new IllegalArgumentException(
                     "maxDelay (" + maxDelay + ") must be >= baseDelay (" + baseDelay + ")");
         }
-        // Written as "not in range" rather than "out of range": every comparison against NaN is
-        // false, so the plain form would let NaN through and turn every backoff into zero.
-        if (!(multiplier >= 1.0)) {
-            throw new IllegalArgumentException("multiplier must be >= 1.0: " + multiplier);
+        if (!Double.isFinite(multiplier) || multiplier < 1.0) {
+            throw new IllegalArgumentException("multiplier must be finite and >= 1.0: " + multiplier);
         }
         if (!(jitterFactor >= 0.0 && jitterFactor <= 1.0)) {
             throw new IllegalArgumentException("jitterFactor must be within [0, 1]: " + jitterFactor);

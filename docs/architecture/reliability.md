@@ -39,7 +39,9 @@ Both adapters render the same `JobSelection`. They differ in rollback and conten
 
 All stores use whole microseconds. The engine rounds clock readings down for timestamps and
 selection. It rounds requested schedules, lease deadlines and positive retry deadlines up.
-This keeps a database driver from making a job due early. A deadline can move later by up to
+If rounding would push an already due submission into the future, the engine uses the
+current whole microsecond instead. A zero delay therefore needs no sweep.
+Future deadlines never round down. A deadline can move later by up to
 999 nanoseconds. The engine adds durations before rounding. Immediate submissions, manual
 retries, reclaims and zero backoffs stay due at the current clock reading.
 
@@ -111,7 +113,14 @@ left, so a policy never has to answer for the attempt after the last. The rule l
 `PermanentJobFailureException` to skip the budget entirely. A malformed payload does not get better
 on the fourth attempt.
 
-Backoff is exponential with jitter:
+Retry delays must be nonnegative. A zero delay makes the retry due at the next sweep.
+A fixed policy rejects a null or negative delay on construction. If a custom policy
+returns either, the store rejects the write and leaves the lease intact. The worker
+logs the failure and the sweep can reclaim the job after expiry. Delayed submissions and
+retries share the same four-digit year range for `scheduledAt`. A backoff that exceeds
+the last microsecond of year 9999 also leaves the lease intact.
+
+The default policy uses this formula for exponential backoff with jitter.
 
 ```text
 delay = min(base * multiplier^(attempt-1), maxDelay) * (1 - jitter + jitter * random[0,1))

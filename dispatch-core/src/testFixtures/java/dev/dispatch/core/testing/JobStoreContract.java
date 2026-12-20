@@ -219,6 +219,27 @@ public abstract class JobStoreContract {
         }
 
         @Test
+        @DisplayName("a schedule already due within this microsecond needs no sweep")
+        void dueWithinCurrentMicrosecond() {
+            Instant start = now().plusNanos(800);
+            Job zero = store.insert(JobSubmission.delayed("test", "{}", Duration.ZERO, start), start);
+            Job past = store.insert(new JobSubmission("test", "{}", 0, 3, start.minusNanos(1)), start);
+            Job future = store.insert(JobSubmission.delayed("test", "{}", Duration.ofNanos(1), start), start);
+
+            for (Job due : List.of(zero, past)) {
+                assertThat(due.state()).isEqualTo(JobState.PENDING);
+                assertThat(due.scheduledAt()).isEqualTo(now());
+                assertThat(reload(due)).isEqualTo(due);
+            }
+            assertThat(future.state()).isEqualTo(JobState.SCHEDULED);
+            assertThat(future.scheduledAt()).isEqualTo(now().plusNanos(1000));
+            assertThat(store.claim(WORKER, 3, LEASE, start)).extracting(Job::id)
+                    .containsExactlyInAnyOrder(zero.id(), past.id());
+            assertThat(store.promoteDueJobs(start, 1)).isZero();
+            assertThat(store.promoteDueJobs(future.scheduledAt(), 1)).isOne();
+        }
+
+        @Test
         @DisplayName("a fractional microsecond schedule waits for the next whole microsecond")
         void scheduleNeverRoundsEarly() {
             Instant due = now().plusNanos(1000);
@@ -581,6 +602,41 @@ public abstract class JobStoreContract {
             assertThat(dead.state()).isEqualTo(JobState.DEAD);
             assertThat(dead.lastError()).isEqualTo(expected);
             assertThat(reload(job)).isEqualTo(dead);
+        }
+
+        @Test
+        @DisplayName("an invalid policy result leaves the original lease intact")
+        void invalidBackoff() {
+            insertDue();
+            Job running = store.claim(WORKER, 1, LEASE, now()).getFirst();
+            Lease lease = running.lease();
+
+            assertThatThrownBy(() -> store.fail(lease, "error", attempt -> Duration.ofSeconds(-1), now()))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("backoff");
+            assertThatThrownBy(() -> store.fail(lease, "error", attempt -> null, now()))
+                    .isInstanceOf(NullPointerException.class).hasMessageContaining("backoff");
+
+            assertThat(reload(running)).isEqualTo(running);
+            assertThat(store.fail(lease, "error", RetryPolicy.immediate(), now())).isPresent();
+        }
+
+        @Test
+        @DisplayName("a retry can reach the last supported microsecond but cannot exceed it")
+        void retryScheduleRange() {
+            insertDue();
+            Job running = store.claim(WORKER, 1, LEASE, now()).getFirst();
+            Lease lease = running.lease();
+            Duration remaining = Duration.between(now(), JobSubmission.LATEST_SCHEDULED_AT);
+
+            for (Duration delay : List.of(remaining.plusNanos(1), Duration.ofSeconds(Long.MAX_VALUE))) {
+                assertThatThrownBy(() -> store.fail(lease, "error", RetryPolicy.fixed(delay), now()))
+                        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("scheduledAt");
+                assertThat(reload(running)).isEqualTo(running);
+            }
+
+            Job failed = store.fail(lease, "error", RetryPolicy.fixed(remaining), now()).orElseThrow();
+            assertThat(failed.scheduledAt()).isEqualTo(JobSubmission.LATEST_SCHEDULED_AT);
+            assertThat(reload(running)).isEqualTo(failed);
         }
 
         @Test

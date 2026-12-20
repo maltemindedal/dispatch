@@ -77,6 +77,16 @@ class JobSubmissionTest {
     }
 
     @Test
+    @DisplayName("a delay beyond Instant range reports the same schedule bounds")
+    void delayOverflow() {
+        for (long seconds : new long[] {Long.MIN_VALUE, Long.MAX_VALUE}) {
+            assertThatThrownBy(() -> JobSubmission.delayed("test", "{}", Duration.ofSeconds(seconds), NOW))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("scheduledAt must be between");
+        }
+    }
+
+    @Test
     @DisplayName("a delay that lands past year 9999 is rejected the same way")
     void hugeDelayIsRejected() {
         assertThatThrownBy(() -> JobSubmission.delayed(

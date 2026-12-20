@@ -1,6 +1,7 @@
 package dev.dispatch.core.job;
 
 import dev.dispatch.core.internal.ClaimRules;
+import dev.dispatch.core.internal.RetryRules;
 import dev.dispatch.core.internal.JobText;
 import dev.dispatch.core.retry.RetryPolicy;
 import java.time.Duration;
@@ -81,7 +82,12 @@ public record Job(
 
     /** Builds the initial snapshot for a submission: PENDING if due now, SCHEDULED if delayed. */
     public static Job newJob(UUID id, JobSubmission submission, Instant now) {
-        Instant scheduledAt = submission.scheduledAt() == null ? now : deadline(submission.scheduledAt());
+        Instant requested = submission.scheduledAt();
+        Instant scheduledAt = requested == null ? now : deadline(requested);
+        // Rounding must not move an already due job past the current clock reading.
+        if (requested != null && !requested.isAfter(now) && scheduledAt.isAfter(now)) {
+            scheduledAt = now;
+        }
         JobState initial = scheduledAt.isAfter(now) ? JobState.SCHEDULED : JobState.PENDING;
         return new Job(
                 id,
@@ -250,8 +256,9 @@ public record Job(
         if (retriesExhausted()) {
             return deadLettered(error, now);
         }
-        Duration delay = retryPolicy.backoffAfter(attempt);
-        return failedWithRetryAt(delay.isZero() ? now : deadline(now.plus(delay)), error, now);
+        Duration delay = RetryRules.requireDelay("backoff", retryPolicy.backoffAfter(attempt));
+        Instant retryAt = delay.isZero() ? now : deadline(JobSubmission.scheduleAfter(now, delay));
+        return failedWithRetryAt(retryAt, error, now);
     }
 
     /** SCHEDULED/FAILED -> PENDING: the delay or backoff elapsed and the job is claimable again. */
