@@ -123,6 +123,9 @@ The knobs are in the [configuration reference](../reference/configuration.md#ret
 
 ## Background waits
 
+Only one caller can start a given maintenance sweeper at a time. Closing it signals
+the loop to stop without waiting for a store call already in progress.
+
 A local submission wakes an idle dispatcher. If the submission arrives during an empty
 claim, the dispatcher checks again without waiting for the poll interval. A wait inside
 the store cannot consume this signal.

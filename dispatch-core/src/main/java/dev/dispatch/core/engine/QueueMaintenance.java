@@ -5,6 +5,7 @@ import dev.dispatch.core.store.JobStoreException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -34,7 +35,7 @@ public final class QueueMaintenance implements AutoCloseable {
     private final Clock clock;
     private final Runnable onWorkPromoted;
 
-    private volatile BackgroundLoop sweeper;
+    private final AtomicReference<BackgroundLoop> sweeper = new AtomicReference<>();
 
     public QueueMaintenance(
             JobStore store,
@@ -50,15 +51,15 @@ public final class QueueMaintenance implements AutoCloseable {
     }
 
     public void start() {
-        if (sweeper != null) {
-            throw new IllegalStateException("QueueMaintenance already started");
-        }
         BackgroundLoop loop = new BackgroundLoop(config.workerId() + "-maintenance",
                 config.maintenanceInterval(), config.maintenanceInterval(), () -> {
                     sweep();
                     return false;
                 });
-        sweeper = loop;
+        // Publish before starting so a concurrent close can stop even an unstarted loop.
+        if (!sweeper.compareAndSet(null, loop)) {
+            throw new IllegalStateException("QueueMaintenance already started");
+        }
         loop.start();
         log.debug("Maintenance sweeper started, every {}", config.maintenanceInterval());
     }
@@ -111,10 +112,9 @@ public final class QueueMaintenance implements AutoCloseable {
 
     @Override
     public void close() {
-        BackgroundLoop loop = sweeper;
+        BackgroundLoop loop = sweeper.getAndSet(null);
         if (loop != null) {
             loop.stop();
-            sweeper = null;
         }
     }
 
