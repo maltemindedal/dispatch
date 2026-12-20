@@ -37,11 +37,14 @@ The HTTP server now defaults to loopback in both profiles. `H2ConsoleOptInTest` 
 running connector even with the console enabled. See [configuration](../reference/configuration.md#application-level-settings)
 before changing the listening address.
 
+The assessed jar included Tomcat 11.0.29. The updated Spring Boot platform supplies
+[Tomcat 11.0.30](https://tomcat.apache.org/security-11.html) without separate constraints.
+Check the runtime classpath and packaged jars against advisories on each upgrade.
+
 ## Next checks for contributors
 
 | Priority | Risk | Proposed acceptance check |
 | --- | --- | --- |
-| High | Outdated packaged dependencies | Review the runtime classpath and packaged jars against upstream advisories. The assessed jar included Tomcat 11.0.29. Check [Apache's affected ranges](https://tomcat.apache.org/security-11.html) and run the HTTP contract tests after patching. |
 | Medium | Store disagreement | Pin UUID ordering across the sign boundary. Decide how to round or reject sub-microsecond schedules and test all stores. |
 | Medium | HTTP fidelity | Reject unsupported numbers or preserve their values. Replace internal enum names with public errors. Remove the corresponding exceptions in `HostileInputPostgresTest`. |
 | Medium | Misleading counters | Cover a last lease expiry in `StatsContractTest`. Decide whether `deadLettered` should include it. |
