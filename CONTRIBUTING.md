@@ -193,3 +193,57 @@ testFixtures code that nothing in any module calls, for example
 member in the same change as its first caller. A call from a test counts. `JobContext` is exempt
 because handler authors call it, so its public methods and fields must match the table in
 `docs/guides/writing-a-handler.md`.
+
+## Focused builds and containers
+
+Reuse the Gradle user home across host worktrees. Skip routine clean builds.
+Use `--rerun-tasks` when fresh results matter. `./gradlew classes testClasses`
+checks compilation and per-file lint without Docker.
+
+In Docker, reuse a named volume only for sequential runs in the same checkout. Give concurrent
+workers separate volumes because containers cannot coordinate Gradle's file locks reliably.
+For a focused test, replace `classes testClasses` with a test task and filter such as
+`:dispatch-core:test --tests '*PriorityOrderingTest'`.
+
+```sh
+cache=$(pwd -P | git hash-object --stdin) &&
+docker run --rm -v "$PWD:/work" -w /work \
+  -v "dispatch-gradle-$cache:/gradle" -e GRADLE_USER_HOME=/gradle \
+  eclipse-temurin:21-jdk ./gradlew classes testClasses
+```
+
+- Running the build inside a container with the host's Docker socket mounted (Docker Desktop):
+  set `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal`, or those classes fail with
+  `Could not connect to Ryuk`.
+- After editing `.github/dependabot.yml` or `.github/workflows/ci.yml`, validate them, since CI
+  does not: `uvx check-jsonschema --builtin-schema vendor.dependabot .github/dependabot.yml` and
+  `uvx check-jsonschema --builtin-schema vendor.github-workflows .github/workflows/ci.yml`.
+- In a CI log, find the failure with `> Task .* FAILED`. A green build also prints `FAILED` inside
+  test names, such as `promotes FAILED jobs once their backoff elapses PASSED`.
+
+## Extending dispatch-lint
+
+- `dispatch-lint` holds every rule the build enforces, in one table, the `Rule` enum. Its error
+  starts with the rule id in brackets and names the fix.
+- A per-file Java rule is one `Rule` constant plus one visit method in `JavaRules`, with a test
+  class like `InlineFqnTest`: a bad fixture, a good one, and one for each exemption. A whole-repo
+  rule goes in `RepoCheck`, which the `:dispatch-lint:checkRepo` task runs as part of `check`.
+  The text rules (a word or character in a tracked text file) live in `TextRules`, with one test
+  class per rule. The task's inputs list every text file, so a text-only edit reruns it. The
+  `template-residue` rule fails a bracketed NOTE, INSERT or DESCRIBE placeholder, or a TODO
+  marked as a placeholder, left in a `.md` or `.yml` file, as the code of conduct once had.
+- A rule lands with the fix for every violation it finds. There is no baseline file and no
+  suppression comment: an exemption lives in the rule's code, with a test.
+- The plugin cannot check `dispatch-lint` itself. Every other module gets it from the root
+  `build.gradle.kts`, and each compile task writes an index of the sources the plugin saw. The
+  `lint-ran` rule in `checkRepo` fails for a source file that no index names with its current
+  content, so wiring that is lost cannot pass as a clean build. The index is
+  `dispatch-lint.idx` in the task's generated sources directory, which every compile empties
+  first. A compile without the plugin therefore leaves no index, even in a tree that was green.
+- The index also lists each member a compile task declares (`D` lines, main and testFixtures only)
+  and each member its code resolves to (`R` lines, every source set), keyed
+  `owner#name(erased,parameter,types)`. `MemberIndex` writes them and holds the `unused-surface`
+  exemptions. `RepoCheck` subtracts the `R` keys of all tasks from the `D` keys.
+- `dispatch-lint/replay.sh <checkout>` runs the per-file rules over another checkout, such as the
+  parent of a past fix commit, to show a rule catches the mistake it is for. It also runs the
+  `checkRepo` rules there, except `lint-ran`. The text rules need a git working tree.
